@@ -212,6 +212,7 @@ class VolatilityMomentumSettings(_Model):
     min_close_position: float = Field(default=0.7, ge=0.5, le=0.99)
     exhaustion_atr: float = Field(default=4.0, ge=1.0, le=15.0)
     climax_range_atr: float = Field(default=2.5, ge=1.0, le=10.0)
+    climax_volume_mult: float = Field(default=2.0, ge=1.0, le=10.0)
     abnormal_range_atr: float = Field(default=3.5, ge=1.5, le=20.0)
 
 

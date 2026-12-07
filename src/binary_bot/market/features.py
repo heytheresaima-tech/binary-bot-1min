@@ -171,7 +171,9 @@ def compute_feature_set(c: CandleArrays, cfg: FeatureSettings) -> FeatureSet:
         persistence=ind.directional_persistence(cl, cfg.persistence_window),
         z=ind.zscore(cl, cfg.z_window),
         dist_ema_atr=_div(cl - ema_mid, atr_),
-        range_exp=_div(tr, atr_),
+        # true range relative to the ATR known BEFORE the bar: the bar's own range must not dilute
+        # its measured abnormality (ATR smoothing would cap a 9-ATR spike at ~5.7)
+        range_exp=_div(tr, ind.shift(atr_, 1)),
         vol_rel=_div(c.volume, vol_ma),
         hh_prev=ind.shift(ind.rolling_max(h, cfg.breakout_lookback), 1),
         ll_prev=ind.shift(ind.rolling_min(lo, cfg.breakout_lookback), 1),
