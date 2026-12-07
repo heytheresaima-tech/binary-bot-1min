@@ -72,6 +72,13 @@ class AnalysisCompleted(Event):
     published: bool
     timing: AnalysisTiming
     note: str = ""
+    #: one line for the instrument card ("NO SIGNAL: ..." or the signal summary)
+    headline: str = ""
+    regime_detail: str = ""
+    regime_score: float | None = None
+    regime_reasons: tuple[str, ...] = ()
+    #: UTC time of the analysed (target) candle; None while the server clock is unverified
+    target_open_utc: datetime | None = None
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

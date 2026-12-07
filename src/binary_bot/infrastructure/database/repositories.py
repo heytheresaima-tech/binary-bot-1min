@@ -242,6 +242,30 @@ class SignalRepository:
                 "UPDATE signals SET status=? WHERE signal_id=?", (status, outcome.signal_id)
             )
 
+    def outcomes_for(self, signal_ids: Sequence[str]) -> dict[str, SignalOutcome]:
+        """The stored (proxy) outcome of each given signal that has one."""
+        found: dict[str, SignalOutcome] = {}
+        ids = list(signal_ids)
+        for start in range(0, len(ids), 500):  # stay far below SQLite's bound-variable limit
+            chunk = ids[start : start + 500]
+            marks = ",".join("?" * len(chunk))
+            rows = self._db.query_all(
+                "SELECT signal_id, result, entry_price, expiry_price, resolved_at_utc, model, note "
+                f"FROM signal_outcomes WHERE signal_id IN ({marks})",
+                tuple(chunk),
+            )
+            for r in rows:
+                found[r["signal_id"]] = SignalOutcome(
+                    signal_id=r["signal_id"],
+                    result=OutcomeResult(r["result"]),
+                    entry_price=r["entry_price"],
+                    expiry_price=r["expiry_price"],
+                    resolved_at_utc=datetime.fromisoformat(r["resolved_at_utc"]),
+                    model=r["model"],
+                    note=r["note"] or "",
+                )
+        return found
+
     def outcome_rows(self, since: datetime | None = None) -> list[OutcomeRow]:
         sql = (
             "SELECT s.signal_id, s.symbol, s.direction, s.contributing_strategies, s.market_regime, "
@@ -341,16 +365,37 @@ class CandidateRepository:
                 inserted += cur.rowcount
         return inserted
 
-    def recent(self, limit: int = 200, *, rejected_only: bool = False) -> list[dict[str, Any]]:
+    def recent(
+        self, limit: int = 200, *, rejected_only: bool = False, symbol: str | None = None
+    ) -> list[dict[str, Any]]:
         sql = (
             "SELECT symbol, strategy_id, direction, setup, evaluated_at_utc, "
             "target_candle_open_server, raw_score, accepted, rejection_reasons, signal_id "
             "FROM candidates"
         )
+        clauses: list[str] = []
+        params: list[Any] = []
         if rejected_only:
-            sql += " WHERE accepted = 0"
+            clauses.append("accepted = 0")
+        if symbol:
+            clauses.append("symbol = ?")
+            params.append(symbol.upper())
+        if clauses:
+            sql += " WHERE " + " AND ".join(clauses)
         sql += " ORDER BY id DESC LIMIT ?"
-        return [dict(r) for r in self._db.query_all(sql, (limit,))]
+        return [dict(r) for r in self._db.query_all(sql, (*params, limit))]
+
+    def rejection_reason_counts(self, limit: int = 10) -> list[tuple[str, int]]:
+        """Most frequent first-listed rejection reasons (layer prefix kept) among rejected candidates."""
+        counts: dict[str, int] = {}
+        for r in self._db.query_all(
+            "SELECT rejection_reasons FROM candidates WHERE accepted = 0 ORDER BY id DESC LIMIT 5000"
+        ):
+            reasons = json.loads(r["rejection_reasons"] or "[]")
+            if reasons:
+                key = str(reasons[0]).split(":")[0].strip()[:80]
+                counts[key] = counts.get(key, 0) + 1
+        return sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))[:limit]
 
     def counts(self) -> dict[str, int]:
         rows = self._db.query_all(

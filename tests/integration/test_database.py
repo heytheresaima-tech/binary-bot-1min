@@ -247,6 +247,39 @@ def test_candidates_keep_rejections_and_ignore_duplicates(db: Database) -> None:
     assert repo.insert_many([]) == 0
 
 
+def test_candidate_queries_filter_by_symbol_and_summarise_rejections(db: Database) -> None:
+    repo = CandidateRepository(db)
+    repo.insert_many(
+        [
+            make_record(symbol="EURUSD", accepted=False, target=1_800_000_060),
+            make_record(symbol="EURUSD", accepted=False, target=1_800_000_120),
+            make_record(symbol="GBPUSD", accepted=True, target=1_800_000_060),
+        ]
+    )
+    assert {r["symbol"] for r in repo.recent()} == {"EURUSD", "GBPUSD"}
+    assert {r["symbol"] for r in repo.recent(symbol="gbpusd")} == {"GBPUSD"}
+    assert [r["symbol"] for r in repo.recent(symbol="EURUSD", rejected_only=True)] == ["EURUSD"] * 2
+    assert repo.recent(symbol="USDJPY") == []
+    assert repo.rejection_reason_counts() == [("bad regime", 2)]
+
+
+def test_outcomes_for_returns_only_signals_that_have_one(db: Database) -> None:
+    repo = SignalRepository(db)
+    a = make_signal(target_server=1_800_000_060)
+    b = make_signal(target_server=1_800_000_120, direction=Direction.PUT)
+    repo.insert(a)
+    repo.insert(b)
+    repo.save_outcome(
+        SignalOutcome(a.signal_id, OutcomeResult.LOSS, 1.1, 1.0999, T0, "proxy-v1", "n")
+    )
+    found = repo.outcomes_for([a.signal_id, b.signal_id, "missing"])
+    assert set(found) == {a.signal_id}
+    assert found[a.signal_id].result is OutcomeResult.LOSS and found[a.signal_id].note == "n"
+    assert found[a.signal_id].resolved_at_utc == T0 and repo.outcomes_for([]) == {}
+    many = [f"id-{i}" for i in range(1200)] + [a.signal_id]  # chunked lookups
+    assert set(repo.outcomes_for(many)) == {a.signal_id}
+
+
 def test_persist_analysis_is_atomic_and_idempotent(db: Database) -> None:
     sig = make_signal()
     recs = [

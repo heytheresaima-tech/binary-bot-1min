@@ -16,6 +16,11 @@ from typing import Any
 import numpy as np
 
 from binary_bot.core.enums import Timeframe
+from binary_bot.infrastructure.mt5.discovery import (
+    DiscoveryResult,
+    TerminalCandidate,
+    TerminalDiscovery,
+)
 from binary_bot.infrastructure.mt5.types import RawSymbolInfo, RawTick, TerminalStatus
 from binary_bot.market.candles import CandleArrays
 
@@ -44,6 +49,45 @@ def make_terminal(*, connected: bool = True, max_bars: int = 100000) -> Terminal
         "C:\\MT5",
         "C:\\Users\\u\\AppData\\Roaming\\MetaQuotes\\Terminal\\X",
     )
+
+
+EXE = "C:\\MT5\\terminal64.exe"
+
+
+class FakeDiscovery(TerminalDiscovery):
+    """Scripted discovery: `installed` paths and a mutable list of running (pid, exe)."""
+
+    def __init__(self, installed: list[str], running: list[tuple[int, str]] | None = None) -> None:
+        self.installed = installed
+        self.running = running or []
+        self.manual_seen: list[str | None] = []
+
+    def running_terminals(self) -> list[TerminalCandidate]:
+        return [TerminalCandidate(p, "running", pid) for pid, p in self.running]
+
+    def discover(self, manual_path: str | None = None) -> DiscoveryResult:
+        self.manual_seen.append(manual_path)
+        cands: list[TerminalCandidate] = []
+        manual_error = None
+        if manual_path:
+            if manual_path.endswith("missing.exe"):
+                manual_error = f"Configured MT5 path does not exist: {manual_path}"
+            else:
+                cands.append(
+                    TerminalCandidate(
+                        manual_path,
+                        "manual",
+                        next((pid for pid, p in self.running if p == manual_path), None),
+                    )
+                )
+        cands += [TerminalCandidate(p, "running", pid) for pid, p in self.running]
+        cands += [
+            TerminalCandidate(p, "common_path")
+            for p in self.installed
+            if all(p != c.path for c in cands)
+        ]
+        running = tuple(c for c in cands if c.running_pid is not None)
+        return DiscoveryResult(tuple(cands), running, manual_error)
 
 
 @dataclass

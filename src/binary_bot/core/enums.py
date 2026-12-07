@@ -60,6 +60,18 @@ class HealthStatus(StrEnum):
     UNKNOWN = "UNKNOWN"
 
 
+class InstrumentPhase(StrEnum):
+    """What one instrument's monitor is doing right now (shown on the instrument card)."""
+
+    INACTIVE = "INACTIVE"  # not bound: no MT5 connection or symbol unresolved
+    LOADING_HISTORY = "LOADING_HISTORY"
+    WAITING_FOR_CANDLE = "WAITING_FOR_CANDLE"
+    ANALYZING = "ANALYZING"
+    NO_SIGNAL = "NO_SIGNAL"
+    SIGNAL = "SIGNAL"
+    DATA_BLOCKED = "DATA_BLOCKED"  # layer 1 refused the data; strategies were not consulted
+
+
 class ClockStatus(StrEnum):
     """Result of comparing the Windows clock against MT5 tick timestamps."""
 
@@ -70,6 +82,7 @@ class ClockStatus(StrEnum):
 
 
 class DataQualityStatus(StrEnum):
+    PENDING = "PENDING"  # nothing assessed yet (e.g. waiting for the first candle boundary)
     OK = "OK"
     INSUFFICIENT_HISTORY = "INSUFFICIENT_HISTORY"
     GAP_DETECTED = "GAP_DETECTED"

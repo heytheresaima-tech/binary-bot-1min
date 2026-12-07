@@ -11,50 +11,8 @@ from binary_bot.configuration.settings import TerminalSettings
 from binary_bot.core.enums import ConnectionState as S
 from binary_bot.core.exceptions import MT5ConnectionError, MT5NotAvailableError
 from binary_bot.infrastructure.mt5.connection import Mt5ConnectionManager
-from binary_bot.infrastructure.mt5.discovery import TerminalCandidate, TerminalDiscovery
 from fixtures.clocks import ManualClock
-from fixtures.fake_mt5 import FakeMt5Api, make_terminal
-
-
-class FakeDiscovery(TerminalDiscovery):
-    """Scripted discovery: `installed` paths and a mutable list of running (pid, exe)."""
-
-    def __init__(self, installed: list[str], running: list[tuple[int, str]] | None = None) -> None:
-        self.installed = installed
-        self.running = running or []
-        self.manual_seen: list[str | None] = []
-
-    def running_terminals(self) -> list[TerminalCandidate]:
-        return [TerminalCandidate(p, "running", pid) for pid, p in self.running]
-
-    def discover(self, manual_path: str | None = None):  # type: ignore[no-untyped-def]
-        from binary_bot.infrastructure.mt5.discovery import DiscoveryResult
-
-        self.manual_seen.append(manual_path)
-        cands: list[TerminalCandidate] = []
-        manual_error = None
-        if manual_path:
-            if manual_path.endswith("missing.exe"):
-                manual_error = f"Configured MT5 path does not exist: {manual_path}"
-            else:
-                cands.append(
-                    TerminalCandidate(
-                        manual_path,
-                        "manual",
-                        next((pid for pid, p in self.running if p == manual_path), None),
-                    )
-                )
-        cands += [TerminalCandidate(p, "running", pid) for pid, p in self.running]
-        cands += [
-            TerminalCandidate(p, "common_path")
-            for p in self.installed
-            if all(p != c.path for c in cands)
-        ]
-        running = tuple(c for c in cands if c.running_pid is not None)
-        return DiscoveryResult(tuple(cands), running, manual_error)
-
-
-EXE = "C:\\MT5\\terminal64.exe"
+from fixtures.fake_mt5 import EXE, FakeDiscovery, FakeMt5Api, make_terminal
 
 
 def build(
