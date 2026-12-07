@@ -320,6 +320,25 @@ class FilterSettings(_Model):
     weights: QualityWeights = Field(default_factory=QualityWeights)
 
 
+class SettlementSettings(_Model):
+    """Explicit PROXY settlement assumptions used to score a signal against MT5 candles.
+
+    The real broker/platform rule (price feed, entry latency, spread handling, tie handling, payout)
+    is unknown and may differ, so every result computed from this model is a proxy, never a claim
+    about any broker's actual outcome. Entry is the open of the target candle and expiry its close
+    (one minute later); only the costs and tie handling below are adjustable.
+    """
+
+    spread_mode: Literal["ignore", "bar_spread", "fixed_points"] = "ignore"
+    fixed_spread_points: float = Field(default=0.0, ge=0.0, le=500.0)
+    entry_slippage_points: float = Field(default=0.0, ge=0.0, le=500.0)
+    #: |net move| at or below this many points is a tie (0 = only an exactly equal price)
+    tie_tolerance_points: float = Field(default=0.0, ge=0.0, le=100.0)
+    tie_rule: Literal["refund", "loss"] = "refund"
+    #: Net profit per unit stake on a win. An ASSUMPTION used only for break-even and expectancy.
+    payout_ratio: float = Field(default=0.80, gt=0.0, le=1.0)
+
+
 # --------------------------------------------------------------------------- UI / logging / data
 
 
@@ -349,6 +368,7 @@ class AppSettings(_Model):
     regime: RegimeSettings = Field(default_factory=RegimeSettings)
     strategies: StrategiesSettings = Field(default_factory=StrategiesSettings)
     filters: FilterSettings = Field(default_factory=FilterSettings)
+    settlement: SettlementSettings = Field(default_factory=SettlementSettings)
     ui: UiSettings = Field(default_factory=UiSettings)
     logging: LoggingSettings = Field(default_factory=LoggingSettings)
     data: DataSettings = Field(default_factory=DataSettings)
