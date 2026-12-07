@@ -761,8 +761,18 @@ numpy==2.4.6 \
     --hash=sha256:f74a575920ab21fe304421a3fc28793d82e299cae9eccb37084e9fc7f3617c20
     # via
     #   binary-bot-1min (pyproject.toml)
+    #   numpy-typing-compat
+    #   optype
     #   pyqtgraph
     #   scipy
+numpy-typing-compat==20251206.2.4 \
+    --hash=sha256:59882d23aaff054a2536da80564012cdce33487657be4d79c5925bb8705fcabc \
+    --hash=sha256:a82e723bd20efaa4cf2886709d4264c144f1f2b609bda83d1545113b7e47a5b5
+    # via optype
+optype==0.17.1 \
+    --hash=sha256:07bfa32b795dea28fba8605a6288d36370d072f25183fb9c29b5a90f4b6f5638 \
+    --hash=sha256:82f2508ca31cb21e53a41648482d890fe1f5c6cb153720551af41161555adaf1
+    # via scipy-stubs
 packageurl-python==0.17.6 \
     --hash=sha256:1252ce3a102372ca6f86eb968e16f9014c4ba511c5c37d95a7f023e2ca6e5c25 \
     --hash=sha256:31a85c2717bc41dd818f3c62908685ff9eebcb68588213745b14a6ee9e7df7c9
@@ -1126,6 +1136,10 @@ scipy==1.17.1 \
     --hash=sha256:f8885db0bc2bffa59d5c1b72fad7a6a92d3e80e7257f967dd81abb553a90d293 \
     --hash=sha256:fcb310ddb270a06114bb64bbe53c94926b943f5b7f0842194d585c65eb4edd76
     # via binary-bot-1min (pyproject.toml)
+scipy-stubs==1.17.1.5 \
+    --hash=sha256:284b1dd1dd46107a614971d170030d310cd88b2ac6b483f85285ee0ff87720bd \
+    --hash=sha256:58ebf054a86c000c72e8982e121c4ead0d3d9ba7a6c38aa5fa71b07f96a427fd
+    # via binary-bot-1min (pyproject.toml:dev)
 setuptools==84.2.1 \
     --hash=sha256:3ff8b3b5492a0aa66960f4419365a86b84e013070d4313e4d4a6894f5d64d6bc \
     --hash=sha256:ca140b45d5325a9478f880e351484f62fef15f336462e449ca0c03c873d589c2
@@ -1222,6 +1236,7 @@ typing-extensions==4.16.0 \
     # via
     #   cyclonedx-python-lib
     #   mypy
+    #   optype
     #   pydantic
     #   pydantic-core
     #   pytest-qt

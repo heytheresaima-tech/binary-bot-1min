@@ -31,7 +31,7 @@ def main() -> int:
             "--generate-hashes", "--no-header", "--quiet", "-o", str(out),
         ]  # fmt: skip
         sys.stdout.write(f"locking {name} -> {out.relative_to(root)}\n")
-        subprocess.run(cmd, cwd=root, check=True)  # noqa: S603
+        subprocess.run(cmd, cwd=root, check=True)
     return 0
 
 

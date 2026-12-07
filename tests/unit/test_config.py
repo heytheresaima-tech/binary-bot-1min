@@ -72,8 +72,8 @@ def test_terminal_path_blank_becomes_none() -> None:
 
 
 def test_feature_warmup_is_derived_from_periods() -> None:
-    assert FeatureSettings().warmup_bars == 200
-    assert FeatureSettings(ema_slow=100, ema_mid=50).warmup_bars == 300
+    assert FeatureSettings().warmup_bars == 214  # atr_pct_min_periods (200) + atr_period (14)
+    assert FeatureSettings(ema_slow=100, ema_mid=50).warmup_bars == 300  # 3 x slow EMA
 
 
 def test_store_roundtrip_and_atomic_write(tmp_path: Path) -> None:

@@ -143,7 +143,8 @@ class FeatureSettings(_Model):
             self.ema_slow * 3,
             self.atr_long,
             self.z_window,
-            self.atr_pct_min_periods,
+            self.atr_pct_min_periods
+            + self.atr_period,  # percentile rank starts after ATR is defined
             self.slope_window,
             self.adx_period * 3,
         )

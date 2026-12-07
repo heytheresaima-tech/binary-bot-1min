@@ -78,16 +78,8 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install --require-hashes -r "${{ matrix.lock }}"
           python -m pip install --no-deps -e .
-      - name: Unit tests
-        run: python -m pytest tests/unit -q --cov --cov-report=
-      - name: Strategy tests
-        run: python -m pytest tests/strategies -q --cov --cov-append --cov-report=
-      - name: Backtesting tests
-        run: python -m pytest tests/backtesting -q --cov --cov-append --cov-report=
-      - name: Integration tests (no MetaTrader 5 terminal required)
-        run: python -m pytest tests/integration -q --cov --cov-append --cov-report=
-      - name: GUI tests (headless Qt)
-        run: python -m pytest tests/gui -q
+      - name: Tests with coverage (unit, strategy, backtesting, integration, headless-Qt GUI)
+        run: python -m pytest -q --cov --cov-report=
       - name: Coverage report
         run: python -m coverage report --fail-under=80
       - name: Coverage XML

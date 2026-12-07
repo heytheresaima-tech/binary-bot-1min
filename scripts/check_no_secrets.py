@@ -28,8 +28,8 @@ SKIP_PREFIXES = ("requirements/",)  # hashed lock files contain only package has
 
 
 def tracked_files(root: Path) -> list[Path]:
-    out = subprocess.run(  # noqa: S603
-        ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"],  # noqa: S607
+    out = subprocess.run(
+        ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
         cwd=root,
         capture_output=True,
         check=True,
