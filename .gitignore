@@ -1,0 +1,50 @@
+# Byte-compiled / caches
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.hypothesis/
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/
+
+# Virtual environments
+.venv/
+venv/
+env/
+
+# Build / packaging artifacts
+build/
+dist/
+*.egg-info/
+*.spec.bak
+*.manifest.bak
+
+# Runtime data (never commit local state, logs, databases or credentials)
+*.log
+*.sqlite
+*.sqlite3
+*.db
+*.db-wal
+*.db-shm
+logs/
+data/
+reports/
+config.local.json
+
+# Secrets (defensive)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.pfx
+
+# Editors / OS
+.idea/
+.vscode/
+*.swp
+.DS_Store
+Thumbs.db

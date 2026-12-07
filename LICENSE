@@ -1,0 +1,16 @@
+Copyright (c) 2026 heytheresaima-tech. All rights reserved.
+
+This software and its documentation are proprietary. No licence is granted to copy, modify,
+distribute, sublicense or use the software except with the prior written permission of the
+copyright holder.
+
+Third-party components bundled with or required by this software remain under their own
+licences; see THIRD_PARTY_NOTICES.md.
+
+NOTE TO THE REPOSITORY OWNER: this file is a conservative placeholder ("all rights reserved") so
+that no permissions are granted by accident. Replace it with the licence you intend to use
+(for example MIT or a commercial EULA) before distributing builds.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND. IT IS A DECISION-SUPPORT TOOL
+FOR MANUAL TRADING ANALYSIS; IT DOES NOT PLACE ORDERS AND PROVIDES NO FINANCIAL ADVICE OR
+GUARANTEE OF ANY RESULT.

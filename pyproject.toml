@@ -1,0 +1,120 @@
+[build-system]
+requires = ["hatchling==1.27.0"]
+build-backend = "hatchling.build"
+
+[project]
+name = "binary-bot-1min"
+version = "0.1.0"
+description = "Binary Bot 1 Min - AI-assisted quantitative M1 signal analysis for manual trading (MetaTrader 5 market data, no order execution)."
+readme = "README.md"
+requires-python = ">=3.12"
+license = { file = "LICENSE" }
+authors = [{ name = "heytheresaima-tech" }]
+keywords = ["forex", "quantitative", "signals", "metatrader5", "backtesting"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.12",
+    "Operating System :: Microsoft :: Windows :: Windows 10",
+    "Operating System :: Microsoft :: Windows :: Windows 11",
+    "Topic :: Office/Business :: Financial",
+    "Typing :: Typed",
+]
+# Production dependencies are pinned exactly; `uv.lock` pins the full transitive closure with hashes.
+dependencies = [
+    "numpy==2.4.6",
+    "scipy==1.17.1",
+    "pydantic==2.14.4",
+    "psutil==7.2.2",
+    "PySide6-Essentials==6.12.1",
+    "pyqtgraph==0.14.0",
+    # Official MetaQuotes package: Windows x64 wheels only. It is imported lazily and never required for tests.
+    "MetaTrader5==5.0.6231; sys_platform == 'win32' and platform_machine == 'AMD64'",
+]
+
+[project.scripts]
+binary-bot-backtest = "binary_bot.backtesting.cli:main"
+
+[project.gui-scripts]
+binary-bot = "binary_bot.main:main"
+
+[dependency-groups]
+dev = [
+    "pytest==9.2.0",
+    "pytest-cov==7.1.0",
+    "pytest-qt==4.5.0",
+    "ruff==0.17.6",
+    "mypy==2.4.1",
+    "types-psutil==7.2.2.20261206",
+]
+build = ["pyinstaller==6.22.3"]
+audit = ["pip-audit==2.10.1"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/binary_bot"]
+
+[tool.pytest.ini_options]
+minversion = "9.0"
+testpaths = ["tests"]
+pythonpath = ["src", "tests"]
+addopts = "-ra --strict-markers --strict-config"
+markers = [
+    "gui: tests that need a Qt platform (run headless with QT_QPA_PLATFORM=offscreen)",
+    "mt5_live: needs a real Windows MetaTrader 5 terminal (never run in CI; opt-in with --run-mt5-live)",
+    "slow: long-running tests",
+]
+filterwarnings = ["error::DeprecationWarning:binary_bot.*"]
+
+[tool.coverage.run]
+source = ["src/binary_bot"]
+branch = true
+omit = ["src/binary_bot/gui/*", "src/binary_bot/main.py"]
+
+[tool.coverage.report]
+show_missing = true
+skip_covered = true
+exclude_also = ["if TYPE_CHECKING:", "raise NotImplementedError", "\\.\\.\\.$", "if __name__ == .__main__.:"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "C4", "PT", "RUF", "N", "S", "T20", "PIE", "RET", "TID"]
+ignore = [
+    "E501",    # the formatter owns line length; long string literals are acceptable
+    "RUF012",  # mutable class attrs: we use ClassVar explicitly where it matters
+    "S110",    # try/except/pass is used deliberately in best-effort shutdown paths (always logged elsewhere)
+    "RET504",
+    "SIM108",
+    "PT018",   # `assert a and b` is fine in tests
+    "PT012",   # pytest.raises blocks with setup lines are deliberate in transaction tests
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101", "S311", "S105", "S106", "PT011", "N802", "N803", "N806", "E501", "T20"]
+"scripts/**" = ["T20", "S603", "S607"]
+"src/binary_bot/backtesting/cli.py" = ["T20"]
+"src/binary_bot/main.py" = ["T20"]
+# SQL text is built only from constants/whitelisted identifiers; every value is a bound parameter.
+"src/binary_bot/infrastructure/database/repositories.py" = ["S608"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["binary_bot"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+warn_unreachable = true
+plugins = ["pydantic.mypy"]
+mypy_path = "src"
+files = ["src/binary_bot"]
+
+[[tool.mypy.overrides]]
+module = ["MetaTrader5", "winreg", "pyqtgraph", "pyqtgraph.*"]
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+module = ["binary_bot.gui.*"]
+disallow_subclassing_any = false
+disallow_untyped_decorators = false
