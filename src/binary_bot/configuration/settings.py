@@ -62,8 +62,6 @@ class MarketSettings(_Model):
     history_bars: int = Field(default=2000, ge=600, le=20000)
     poll_interval_seconds: float = Field(default=1.0, ge=0.25, le=10.0)
     boundary_poll_interval_ms: int = Field(default=200, ge=50, le=1000)
-    max_tick_age_seconds: float = Field(default=20.0, ge=3.0, le=300.0)
-    min_contiguous_bars: int = Field(default=120, ge=30, le=1000)
     max_analysis_queue: int = Field(default=32, ge=5, le=500)
     worker_threads: int = Field(default=3, ge=1, le=8)
 
@@ -287,6 +285,11 @@ class FilterSettings(_Model):
     min_history_bars: int = Field(default=600, ge=100, le=20000)
     min_contiguous_bars: int = Field(default=120, ge=30, le=1000)
     max_tick_age_seconds: float = Field(default=20.0, ge=3.0, le=300.0)
+    #: A single run of missing M1 bars longer than this inside the window is a data gap.
+    max_gap_minutes: int = Field(default=3, ge=1, le=30)
+    #: Share of minutes without a bar tolerated in the window (MT5 omits minutes without ticks).
+    max_missing_fraction: float = Field(default=0.03, ge=0.0, le=0.5)
+    recent_jump_bars: int = Field(default=3, ge=1, le=20)
     max_abnormal_jump_atr: float = Field(default=12.0, ge=3.0, le=100.0)
     # Layer 2
     allow_unstable_regime: bool = False
