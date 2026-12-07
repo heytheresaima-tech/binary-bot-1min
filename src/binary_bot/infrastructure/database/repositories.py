@@ -311,6 +311,7 @@ class CandidateRepository:
             json.dumps([_decision_json(d) for d in rec.decisions]),
             json.dumps(
                 {
+                    "style": c.style.value,
                     "trigger_conditions": list(c.trigger_conditions),
                     "supporting_features": dict(c.supporting_features),
                     "invalidating_conditions": list(c.invalidating_conditions),

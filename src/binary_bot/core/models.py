@@ -18,6 +18,7 @@ from binary_bot.core.enums import (
     FilterLayer,
     OutcomeResult,
     ScoreType,
+    SetupStyle,
     SignalStatus,
     StrategyId,
     StrategyStatus,
@@ -124,6 +125,7 @@ class StrategyCandidate:
     target_candle_open_server: int
     target_candle_open_utc: datetime | None
     setup: str
+    style: SetupStyle
     trigger_conditions: tuple[str, ...]
     supporting_features: Mapping[str, float]
     invalidating_conditions: tuple[str, ...]

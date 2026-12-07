@@ -110,6 +110,13 @@ class StrategyId(StrEnum):
     STATISTICAL_REVERSION = "statistical_reversion"
 
 
+class SetupStyle(StrEnum):
+    """Nature of a setup: trades *with* the prevailing move or fades it."""
+
+    CONTINUATION = "CONTINUATION"
+    REVERSAL = "REVERSAL"
+
+
 class StrategyStatus(StrEnum):
     TRIGGERED = "TRIGGERED"
     NO_SETUP = "NO_SETUP"

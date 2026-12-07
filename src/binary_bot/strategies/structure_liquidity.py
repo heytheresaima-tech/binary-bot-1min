@@ -13,9 +13,10 @@ formed, so nothing here can see the future):
 from __future__ import annotations
 
 from dataclasses import dataclass
+from types import MappingProxyType
 
 from binary_bot.configuration.settings import StructureLiquiditySettings
-from binary_bot.core.enums import Direction, StrategyId
+from binary_bot.core.enums import Direction, SetupStyle, StrategyId
 from binary_bot.core.models import DataRequirements
 from binary_bot.market.features import structure_bias, trend_bias
 from binary_bot.strategies.base import (
@@ -43,6 +44,16 @@ class _Setup:
 class StructureLiquidityStrategy(BaseStrategy):
     id = StrategyId.STRUCTURE_LIQUIDITY
     title = "Structure & Liquidity (BOS / CHOCH / sweeps)"
+    setup_styles = MappingProxyType(
+        {
+            "liquidity_sweep_high": SetupStyle.REVERSAL,
+            "liquidity_sweep_low": SetupStyle.REVERSAL,
+            "bos_up": SetupStyle.CONTINUATION,
+            "bos_down": SetupStyle.CONTINUATION,
+            "choch_up": SetupStyle.REVERSAL,
+            "choch_down": SetupStyle.REVERSAL,
+        }
+    )
 
     def __init__(self, cfg: StructureLiquiditySettings) -> None:
         super().__init__(cfg.enabled)

@@ -7,8 +7,10 @@ Exhaustion, climax and abnormal bars veto the setup, as does an opposing M5 tren
 
 from __future__ import annotations
 
+from types import MappingProxyType
+
 from binary_bot.configuration.settings import VolatilityMomentumSettings
-from binary_bot.core.enums import Direction, StrategyId
+from binary_bot.core.enums import Direction, SetupStyle, StrategyId
 from binary_bot.core.models import DataRequirements
 from binary_bot.market.features import trend_bias
 from binary_bot.strategies.base import (
@@ -26,6 +28,12 @@ STRONG_HTF_ADX = 25.0
 class VolatilityMomentumStrategy(BaseStrategy):
     id = StrategyId.VOLATILITY_MOMENTUM
     title = "Volatility & Momentum"
+    setup_styles = MappingProxyType(
+        {
+            "momentum_impulse_up": SetupStyle.CONTINUATION,
+            "momentum_impulse_down": SetupStyle.CONTINUATION,
+        }
+    )
 
     def __init__(self, cfg: VolatilityMomentumSettings) -> None:
         super().__init__(cfg.enabled)

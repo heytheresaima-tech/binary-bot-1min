@@ -14,11 +14,12 @@ Four independent, explicitly parameterised patterns on the last closed M1 bar:
 from __future__ import annotations
 
 from dataclasses import dataclass
+from types import MappingProxyType
 
 import numpy as np
 
 from binary_bot.configuration.settings import AdvancedPriceActionSettings
-from binary_bot.core.enums import Direction, StrategyId
+from binary_bot.core.enums import Direction, SetupStyle, StrategyId
 from binary_bot.core.models import DataRequirements
 from binary_bot.market.features import FeatureSet
 from binary_bot.strategies.base import (
@@ -47,6 +48,18 @@ class _Pattern:
 class AdvancedPriceActionStrategy(BaseStrategy):
     id = StrategyId.ADVANCED_PRICE_ACTION
     title = "Advanced Price Action (pin / engulfing / failed breakout / compression)"
+    setup_styles = MappingProxyType(
+        {
+            "pin_bar_support": SetupStyle.REVERSAL,
+            "pin_bar_resistance": SetupStyle.REVERSAL,
+            "engulfing_support": SetupStyle.REVERSAL,
+            "engulfing_resistance": SetupStyle.REVERSAL,
+            "failed_breakout_high": SetupStyle.REVERSAL,
+            "failed_breakout_low": SetupStyle.REVERSAL,
+            "compression_breakout_up": SetupStyle.CONTINUATION,
+            "compression_breakout_down": SetupStyle.CONTINUATION,
+        }
+    )
 
     def __init__(self, cfg: AdvancedPriceActionSettings) -> None:
         super().__init__(cfg.enabled)

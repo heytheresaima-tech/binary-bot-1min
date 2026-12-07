@@ -8,10 +8,12 @@ trend, or a deviation that persists for many bars each turn the setup into VETOE
 
 from __future__ import annotations
 
+from types import MappingProxyType
+
 import numpy as np
 
 from binary_bot.configuration.settings import StatisticalReversionSettings
-from binary_bot.core.enums import Direction, StrategyId
+from binary_bot.core.enums import Direction, SetupStyle, StrategyId
 from binary_bot.core.models import DataRequirements
 from binary_bot.strategies.base import (
     BaseStrategy,
@@ -27,6 +29,12 @@ from binary_bot.strategies.base import (
 class StatisticalReversionStrategy(BaseStrategy):
     id = StrategyId.STATISTICAL_REVERSION
     title = "Statistical Mean Reversion (trend veto)"
+    setup_styles = MappingProxyType(
+        {
+            "mean_reversion_up": SetupStyle.REVERSAL,
+            "mean_reversion_down": SetupStyle.REVERSAL,
+        }
+    )
 
     def __init__(self, cfg: StatisticalReversionSettings) -> None:
         super().__init__(cfg.enabled)

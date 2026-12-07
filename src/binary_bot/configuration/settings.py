@@ -294,6 +294,7 @@ class FilterSettings(_Model):
     max_abnormal_jump_atr: float = Field(default=12.0, ge=3.0, le=100.0)
     # Layer 2
     allow_unstable_regime: bool = False
+    min_regime_compatibility: float = Field(default=0.30, ge=0.0, le=1.0)
     # Layer 3
     min_structural_alignment: float = Field(default=0.35, ge=0.0, le=1.0)
     # Layer 4

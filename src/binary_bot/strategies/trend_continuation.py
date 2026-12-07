@@ -8,10 +8,12 @@ in the trend direction above/below the previous bar's extreme.
 
 from __future__ import annotations
 
+from types import MappingProxyType
+
 import numpy as np
 
 from binary_bot.configuration.settings import TrendContinuationSettings
-from binary_bot.core.enums import Direction, StrategyId
+from binary_bot.core.enums import Direction, SetupStyle, StrategyId
 from binary_bot.core.models import DataRequirements
 from binary_bot.market.features import trend_bias
 from binary_bot.strategies.base import (
@@ -28,6 +30,12 @@ from binary_bot.strategies.base import (
 class TrendContinuationStrategy(BaseStrategy):
     id = StrategyId.TREND_CONTINUATION
     title = "Trend Continuation (M5/M15 bias, M1 pullback)"
+    setup_styles = MappingProxyType(
+        {
+            "pullback_resume_up": SetupStyle.CONTINUATION,
+            "pullback_resume_down": SetupStyle.CONTINUATION,
+        }
+    )
 
     def __init__(self, cfg: TrendContinuationSettings) -> None:
         super().__init__(cfg.enabled)

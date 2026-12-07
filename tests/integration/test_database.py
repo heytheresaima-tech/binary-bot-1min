@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from binary_bot.configuration.settings import DataSettings
-from binary_bot.core.enums import Direction, FilterLayer, OutcomeResult, StrategyId
+from binary_bot.core.enums import Direction, FilterLayer, OutcomeResult, SetupStyle, StrategyId
 from binary_bot.core.exceptions import DatabaseError
 from binary_bot.core.models import (
     CandidateRecord,
@@ -54,6 +54,7 @@ def make_record(
         target_candle_open_server=target,
         target_candle_open_utc=T0,
         setup="pullback",
+        style=SetupStyle.CONTINUATION,
         trigger_conditions=("a",),
         supporting_features={"adx": 25.0},
         invalidating_conditions=("b",),

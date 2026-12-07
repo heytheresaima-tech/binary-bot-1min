@@ -17,7 +17,8 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import ClassVar
 
-from binary_bot.core.enums import Direction, StrategyId, StrategyStatus
+from binary_bot.core.enums import Direction, SetupStyle, StrategyId, StrategyStatus
+from binary_bot.core.exceptions import StrategyError
 from binary_bot.core.models import (
     DataRequirements,
     RegimeAssessment,
@@ -92,6 +93,8 @@ class ScoreBuilder:
 class BaseStrategy(ABC):
     id: ClassVar[StrategyId]
     title: ClassVar[str]
+    #: every setup name a strategy can emit, with its nature; undeclared setups are a bug (raises)
+    setup_styles: ClassVar[Mapping[str, SetupStyle]]
     requirements: DataRequirements  # set per instance (depends on settings)
 
     def __init__(self, enabled: bool = True) -> None:
@@ -150,6 +153,9 @@ class BaseStrategy(ABC):
         raw_score: float,
         explanation: str,
     ) -> Decision:
+        style = self.setup_styles.get(setup)
+        if style is None:
+            raise StrategyError(f"{self.id.value} emitted undeclared setup {setup!r}")
         candidate = StrategyCandidate(
             strategy_id=self.id,
             symbol=ctx.symbol,
@@ -158,6 +164,7 @@ class BaseStrategy(ABC):
             target_candle_open_server=ctx.view.target_open,
             target_candle_open_utc=ctx.target_open_utc,
             setup=setup,
+            style=style,
             trigger_conditions=tuple(triggers),
             supporting_features={k: round(float(v), 6) for k, v in features.items()},
             invalidating_conditions=tuple(invalidations),
