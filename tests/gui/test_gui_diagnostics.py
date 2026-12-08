@@ -110,6 +110,35 @@ def test_connection_details_and_the_retry_button_follow_the_connection_state(
     assert page.connection_pill.tone == "bad" and page.retry_button.isEnabled()
 
 
+NOTICE = (
+    r"Configured MT5 path does not exist: D:\gone\terminal64.exe. Using C:\MT5\terminal64.exe "
+    "instead. Fix or clear the terminal path in Settings."
+)
+
+
+def test_a_terminal_path_that_was_not_used_shows_a_notice_until_it_is_gone(
+    qtbot: QtBot, gui_db: Database, runner: BackgroundRunner
+) -> None:
+    """Audit finding F18: the fallback to another terminal must be visible in the window."""
+    page = make_page(qtbot, gui_db, runner)
+    page.show()
+    assert not page.connection_notice.isVisible() and page.connection_notice.text() == ""
+    page.apply_connection(
+        make_connection(ConnectionState.CONNECTED, path=r"C:\MT5\terminal64.exe", notice=NOTICE)
+    )
+    assert page.connection_notice.isVisible() and page.connection_notice.text() == NOTICE
+    assert page.connection_notice.property("role") == "banner"  # the amber warning style
+    assert page.connection_pill.tone == "ok"  # it works; the notice is not an error
+    page.apply_connection(make_connection(ConnectionState.CONNECTED, path=r"C:\MT5\terminal64.exe"))
+    assert not page.connection_notice.isVisible() and page.connection_notice.text() == ""
+    page.set_connection(
+        ConnectionState.CONNECTED, "x", None, 0, NOTICE
+    )  # also through the live path
+    assert page.connection_notice.isVisible()
+    page.set_connection(ConnectionState.CONNECTED, "x", None)  # the notice argument is optional
+    assert not page.connection_notice.isVisible()
+
+
 def test_the_clock_tiles_show_the_measured_offset_and_never_a_guess(
     qtbot: QtBot, gui_db: Database, runner: BackgroundRunner
 ) -> None:

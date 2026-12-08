@@ -14,6 +14,7 @@ from binary_bot.diagnostics.checks import (
     CheckStatus,
     check_boundary_detection,
     check_candle_synchronisation,
+    check_configured_terminal_path,
     check_forming_candle_is_current_minute,
     check_history,
     check_mt5_call_latency,
@@ -531,3 +532,11 @@ def test_a_slow_call_is_a_warning_naming_the_function() -> None:
 
 def test_no_calls_means_nothing_to_judge() -> None:
     assert check_mt5_call_latency({}, limits_ms={}).status is SKIP
+
+
+def test_a_replaced_terminal_path_is_a_warning_that_carries_the_notice() -> None:
+    notice = "Configured MT5 path does not exist: C:\\x. Using C:\\y instead. Fix or clear it."
+    result = check_configured_terminal_path(notice)
+    assert result.name == "Terminal path set in Settings" and result.status is WARN
+    assert result.detail == f"the path you set is not used: {notice}"
+    assert result.data == {"notice": notice}

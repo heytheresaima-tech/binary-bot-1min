@@ -53,6 +53,7 @@ def make_connection(
     detail: str = "",
     path: str | None = None,
     attempt: int = 0,
+    notice: str = "",
 ) -> ConnectionSnapshot:
     return ConnectionSnapshot(
         state=state,
@@ -63,6 +64,7 @@ def make_connection(
         attempt=attempt,
         launched_by_us=False,
         reused_running_terminal=False,
+        notice=notice,
     )
 
 

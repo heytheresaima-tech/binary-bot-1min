@@ -274,7 +274,7 @@ class MainWindow(QMainWindow):
         conn = self.ctx.engine.connection()
         self.header.set_connection(event.new, event.detail or event.reason, conn.terminal_path)
         self.diagnostics.set_connection(
-            event.new, event.detail or event.reason, conn.terminal_path, conn.attempt
+            event.new, event.detail or event.reason, conn.terminal_path, conn.attempt, conn.notice
         )
 
     def _on_engine_state(self, event: EngineStateChanged) -> None:

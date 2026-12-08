@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import random
 from collections import deque
+from dataclasses import replace
 
 import pytest
 
@@ -13,6 +14,8 @@ from binary_bot.core.exceptions import MT5ConnectionError, MT5NotAvailableError
 from binary_bot.infrastructure.mt5.connection import Mt5ConnectionManager
 from fixtures.clocks import ManualClock
 from fixtures.fake_mt5 import EXE, FakeDiscovery, FakeMt5Api, make_terminal
+
+MISSING = "C:\\x\\missing.exe"  # FakeDiscovery treats a path ending in missing.exe as nonexistent
 
 
 def build(
@@ -85,6 +88,53 @@ def test_bad_manual_path_without_fallback_is_error() -> None:
     )
     mgr.step()
     assert mgr.state is S.ERROR and "does not exist" in mgr.snapshot().detail
+    assert mgr.snapshot().notice == ""  # an error says it itself; a notice is for what still works
+
+
+def test_a_configured_path_that_does_not_exist_is_reported_while_another_terminal_is_used() -> None:
+    """Audit finding F18: the fallback is deliberate, but it must be visible."""
+    mgr, api, _, _, _ = build(settings=TerminalSettings(terminal_path=MISSING))
+    assert mgr.snapshot().notice == ""  # nothing has happened yet
+    mgr.step()
+    assert mgr.state is S.CONNECTED and api.init_calls[0][0] == EXE  # data keeps flowing
+    notice = mgr.snapshot().notice
+    assert notice == (
+        f"Configured MT5 path does not exist: {MISSING}. Using {EXE} instead. "
+        "Fix or clear the terminal path in Settings."
+    )
+    mgr.step()  # a health check changes nothing
+    assert (
+        mgr.snapshot().notice == notice and mgr.snapshot().detail == EXE
+    )  # the path stays the path
+
+
+@pytest.mark.parametrize("path", [None, EXE])
+def test_there_is_no_notice_when_nothing_was_replaced(path: str | None) -> None:
+    mgr, _, _, _, _ = build(settings=TerminalSettings(terminal_path=path))
+    mgr.step()
+    assert mgr.state is S.CONNECTED and mgr.snapshot().notice == ""
+
+
+def test_the_notice_goes_away_when_a_later_attempt_no_longer_needs_the_fallback() -> None:
+    class FixedMeanwhile(FakeDiscovery):
+        def discover(self, manual_path: str | None = None):  # type: ignore[no-untyped-def]
+            result = super().discover(manual_path)
+            # from the second look on the file exists again
+            return replace(result, manual_error=None) if len(self.manual_seen) > 1 else result
+
+    mgr, api, _, clock, _ = build(
+        disc=FixedMeanwhile([EXE]), settings=TerminalSettings(terminal_path=MISSING)
+    )
+    mgr.step()
+    assert mgr.snapshot().notice != ""
+    api.terminal = None
+    mgr.step()
+    clock.advance(31)
+    mgr.step()  # full reconnect
+    assert mgr.state is S.RECONNECTING
+    api.terminal = make_terminal()
+    mgr.step()
+    assert mgr.state is S.CONNECTED and mgr.snapshot().notice == ""
 
 
 def test_manual_path_wins_over_other_running_terminal() -> None:

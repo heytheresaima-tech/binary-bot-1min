@@ -26,6 +26,7 @@ from binary_bot.diagnostics.checks import (
     CheckStatus,
     check_boundary_detection,
     check_candle_synchronisation,
+    check_configured_terminal_path,
     check_forming_candle_is_current_minute,
     check_history,
     check_mt5_call_latency,
@@ -271,6 +272,8 @@ def _checks(inputs: DiagnosticsInputs, now: datetime) -> list[CheckResult]:
     results: list[CheckResult] = []
     snapshot = inputs.connection
     terminal = snapshot.terminal
+    if snapshot.notice:
+        results.append(check_configured_terminal_path(snapshot.notice))
     if terminal is None:
         results.append(
             CheckResult(
@@ -361,6 +364,7 @@ def _connection_section(inputs: DiagnosticsInputs) -> dict[str, object]:
         "terminal_path": snap.terminal_path,
         "reused_running_terminal": snap.reused_running_terminal,
         "launched_by_this_application": snap.launched_by_us,
+        "notice": snap.notice,
     }
     if terminal is not None:
         section["terminal"] = {
@@ -559,6 +563,8 @@ def render_text(report: DiagnosticReport) -> str:
         f"  terminal path: {_fmt(c['terminal_path'])} | reused running terminal: {c['reused_running_terminal']} "
         f"| launched by this application: {c['launched_by_this_application']}",
     ]
+    if c.get("notice"):
+        lines.append(f"  NOTICE: {c['notice']}")
     terminal = c.get("terminal")
     if isinstance(terminal, Mapping):
         lines.append(

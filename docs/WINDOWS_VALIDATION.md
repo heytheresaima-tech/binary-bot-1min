@@ -117,7 +117,9 @@ Start `BinaryBot1Min.exe` by double-clicking it, with the terminal running as ab
   the version; the header shows MT5 connected and, within a minute or so, the clock *verified* (it
   needs five changing ticks); five instrument cards appear. A folder `%LOCALAPPDATA%\BinaryBot1Min` exists with
   `config.json`, `binary_bot.sqlite3`, `logs\binary_bot.log` and `reports\`; **nothing was written into
-  `C:\Tools\BinaryBot1Min`** (compare the folder size before and after, or look for new files there).
+  `C:\Tools\BinaryBot1Min`** (compare the folder size before and after, or look for new files there). If you
+  set a terminal path in Settings that does not exist, *Diagnostics* shows an amber notice that another
+  terminal is used instead; that is expected then, and a surprise if you set no path.
 * **V11, responsiveness. Expect:** the window follows the mouse all the time; Windows never adds "(Not
   responding)" to the title bar. Then open *Diagnostics*, press **Export diagnostics report...**, save as
   `diag-window.json` and read *Responsiveness of the Python threads*. It covers the **whole time since the

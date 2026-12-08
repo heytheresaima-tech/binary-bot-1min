@@ -1,0 +1,15 @@
+# Keeps the commit-pinned GitHub Actions current: a pull request per new release, with the new commit
+# and its version comment. It never merges anything by itself.
+#
+# Python dependencies are deliberately NOT managed here: they are locked with hashes for two platforms
+# (scripts/lock_dependencies.py), and a bot cannot re-lock them consistently. The weekly "Dependency
+# audit" workflow reports vulnerable locked versions; re-lock by hand when it does.
+version: 2
+updates:
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: "ci"

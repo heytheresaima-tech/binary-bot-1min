@@ -1,7 +1,7 @@
 # Project status
 
 A persistent, honest record of what is done, what was verified and how, what is not, and what is next.
-Last updated: 2026-12-08 (pull request #6).
+Last updated: 2026-12-08 (pull request #7).
 
 **Overall: release candidate 0.1.0, unreleased. Not ready for a final release.** The application, the
 engine, the backtester and the packaging exist and are tested; but nothing has been run against a real
@@ -16,7 +16,9 @@ Python GIL during every call (so a long call can stall the window), that a faile
 instrument dead until a reconnect, and that a spread-less CSV export silently loosens a backtest. The fixes
 are delivered as separate pull requests; the audit document is the authority on what is fixed and what is open.
 Fixed so far: F2, F7, F11, F12, F15 (PR #3), F3, F8, F17 (PR #4), F9 (PR #5), F4, F5, F6, F10, F19 to F24
-(PR #6). **Open:** F1 (now measurable on a real machine), F13, F14, F18; F16 is an owner action.
+(PR #6), F13, F14, F18 (PR #7). **Open:** F1 (now measurable on a real machine, and only worth a separate-process
+split if the owner's first report shows a freeze); F16 (branch protection) and switching on *Private vulnerability
+reporting* are owner actions.
 
 **Next steps for the owner:** [WINDOWS_VALIDATION.md](WINDOWS_VALIDATION.md), the checklist for a real Windows PC
 with a logged-in terminal, and [REAL_DATA_BACKTEST.md](REAL_DATA_BACKTEST.md), the guide for a backtest on
@@ -144,16 +146,17 @@ merged only after green CI:
 | [#3](https://github.com/heytheresaima-tech/binary-bot-1min/pull/3) | `24045fc` | the audit document and the MT5-binary inspection tool; fixes F2, F7, F11, F12, F15 |
 | [#4](https://github.com/heytheresaima-tech/binary-bot-1min/pull/4) | `2d44bec` | build verification (bundle, native self-check), the rewritten read-only live suite rehearsed against a simulated terminal, redaction; fixes F3, F8, F17 |
 | [#5](https://github.com/heytheresaima-tech/binary-bot-1min/pull/5) | `d2bb54b` | diagnostics: `--diagnose`, the exported report, the stall monitor, per-call latency; [WINDOWS_VALIDATION.md](WINDOWS_VALIDATION.md); fixes F9. Evidence: CI and Windows build green on the PR head `93d0e88` (including the first run of the diagnose step on the built executable, which has no terminal and failed clearly as designed) and again on the merge commit; 0 tags and 0 releases afterwards |
-| #6 (this change) | - | backtest tooling: five instruments in one command with a multiple-comparison correction, provenance and fingerprints, spread-less data, the streaming loader, the live-window parity check, `--check-data`; [REAL_DATA_BACKTEST.md](REAL_DATA_BACKTEST.md); fixes F4, F5, F6, F10, F19 to F24 |
+| [#6](https://github.com/heytheresaima-tech/binary-bot-1min/pull/6) | `011e406` | backtest tooling: five instruments in one command with a multiple-comparison correction, provenance and fingerprints, spread-less data, the streaming loader, the live-window parity check, `--check-data`; [REAL_DATA_BACKTEST.md](REAL_DATA_BACKTEST.md); fixes F4, F5, F6, F10, F19 to F24. Evidence: all nine check runs green on the PR head `4871098` (lint/types/secrets, tests on Ubuntu and Windows, the dependency audit and the Windows build, each for the push and the pull-request trigger where both ran), and again on the merge commit (CI run 48040939223, Windows build 48040939226); 0 tags and 0 releases afterwards |
+| #7 (this change) | - | the connection notice when the configured terminal path is not used (F18), icons no longer left in the temp folder (F13), pinned pip, the weekly dependency audit, Dependabot for the Actions, `SECURITY.md` (F14) |
 
-Still to come: housekeeping (F13, F14, F18) and the final report. Whether the MetaTrader 5 calls must move to a
-separate process (F1) depends on what the owner's first report shows.
+Still to come: nothing planned beyond what the owner's validation finds. Whether the MetaTrader 5 calls must move to
+a separate process (F1) depends on what the owner's first report shows.
 
-Tests at the time of this change: 1400 collected (1382 run by default, 18 opt-in live-terminal tests). The
-full run on Linux, Python 3.11 (the CI matrix runs 3.12): **1381 passed, 19 skipped (the 18 live-terminal tests
+Tests at the time of this change: 1420 collected (1402 run by default, 18 opt-in live-terminal tests). The
+full run on Linux, Python 3.11 (the CI matrix runs 3.12): **1401 passed, 19 skipped (the 18 live-terminal tests
 and one Windows-only test), no failure, coverage 97.9 %** (CI gate: 80 %); ruff, ruff format, mypy and the
-secret scan were clean. Every new unit of the backtest tooling was mutation-checked by hand (bytecode caching
-off); the only mutants that survive are equivalent ones. What the continuous-integration run of this pull
+secret scan were clean. Every new unit of the backtest tooling and of the F13, F14 and F18 changes was
+mutation-checked by hand (bytecode caching off); the only mutants that survive are equivalent ones. What the continuous-integration run of this pull
 request shows is recorded in the pull request itself and in the table above once it has merged.
 
 ## Release readiness (section 31)
@@ -188,10 +191,10 @@ until they have run the checks in the roadmap.
   not proven; a related, reproducible hazard (a Python-owned widget collected on a worker thread crashes Qt)
   was fixed in the test fixtures.
 * **Open audit findings** (see [AUDIT_2026-12-08.md](AUDIT_2026-12-08.md)): the MT5 calls very probably hold
-  the GIL (F1; the diagnostics now measure it), backtest reports lack provenance and a five-pair view (F4), a
-  spread-less export silently loosens a backtest (F5), the CSV loader is memory hungry (F6), backtest/live
-  window parity is not measured on real data (F10), icons are left in the temp folder (F13), no scheduled
-  dependency audit or `SECURITY.md` (F14), a wrong terminal path silently falls back to another terminal (F18).
+  the GIL (F1; the diagnostics now measure it) and `main` has no branch protection (F16, an owner action).
+  Everything else on the list is fixed; what remains unknown can only be settled on the owner's machine:
+  whether the application's live window decides like the backtest on real data (the parity check in every
+  report measures it), and every real-terminal behaviour in [WINDOWS_VALIDATION.md](WINDOWS_VALIDATION.md).
 * The copyright line in `NOTICE` is the owner's GitHub account name. If a legal name or a company should
   appear instead, that is a one-line change (ADR 0010).
 * Two parts of the release workflow have never run: the trigger on a pushed tag and the `gh release create`

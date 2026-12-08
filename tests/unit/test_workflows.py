@@ -20,7 +20,7 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 WORKFLOWS = ROOT / ".github" / "workflows"
-NAMES = ("ci", "windows-build", "release")
+NAMES = ("ci", "windows-build", "release", "dependency-audit")
 SHA = re.compile(r"^[0-9a-f]{40}$")
 RELEASE_COMMANDS = re.compile(r"gh\s+release\s+(create|upload|edit|delete)|gh\s+api\b.*releases")
 needs_bash = pytest.mark.skipif(
@@ -168,6 +168,11 @@ def test_the_built_executable_must_report_a_missing_terminal_clearly_and_without
     assert "foreach ($file in @($report, $text))" in script  # both files are checked
     assert "$env:USERNAME" in script and "leaked into" in script
     assert "$result.application.frozen" in script
+    # the report text is also published as an annotation (the only run output that can be read later),
+    # with the characters an annotation needs escaped
+    assert "::notice title=Diagnostics report of the built executable" in script
+    assert "-replace '%', '%25'" in script and "'%0D'" in script and "'%0A'" in script
+    assert script.index("$note =") < script.index("$result = Get-Content $report")
     for artifact in ("diagnose-report.json", "diagnose-report.txt"):
         assert artifact in str(
             step_named(load("windows-build"), "build", "Upload the build")["with"]["path"]
@@ -350,3 +355,63 @@ def run_step_script(
         timeout=60,
         check=False,
     )
+
+
+# ------------------------------------------------------------------------ supply-chain hygiene (F14)
+
+
+def all_workflow_text() -> dict[str, str]:
+    return {path.name: path.read_text(encoding="utf-8") for path in sorted(WORKFLOWS.glob("*.yml"))}
+
+
+def test_pip_is_pinned_to_one_version_in_every_workflow_that_installs_anything() -> None:
+    versions: dict[str, set[str]] = {}
+    for name, text in all_workflow_text().items():
+        assert "--upgrade pip" not in text and "-U pip" not in text, f"{name} floats pip"
+        found = set(re.findall(r"python -m pip install pip==([0-9][0-9.]*)", text))
+        if "pip install" in text:
+            versions[name] = found
+    assert set(versions) == {"ci.yml", "windows-build.yml", "dependency-audit.yml"}
+    assert all(len(v) == 1 for v in versions.values()), versions
+    assert len({next(iter(v)) for v in versions.values()}) == 1, versions  # the same pip everywhere
+
+
+def test_the_vulnerability_audit_tool_has_one_pinned_version_everywhere() -> None:
+    found = {
+        name: set(re.findall(r"pip-audit==([0-9][0-9.]*)", text))
+        for name, text in all_workflow_text().items()
+        if "pip-audit" in text
+    }
+    assert set(found) == {"ci.yml", "dependency-audit.yml"}
+    assert len({v for versions in found.values() for v in versions}) == 1, found
+
+
+def test_the_weekly_audit_is_scheduled_read_only_and_checks_both_lock_files() -> None:
+    workflow = load("dependency-audit")
+    trigger = triggers(workflow)
+    assert set(trigger) == {"schedule", "workflow_dispatch"}  # never on a push or a pull request
+    (entry,) = trigger["schedule"]
+    assert re.fullmatch(r"\d+ \d+ \* \* [0-6]", entry["cron"])  # once a week
+    assert workflow["permissions"] == {"contents": "read"}
+    (job,) = workflow["jobs"].values()
+    commands = " ".join(str(s.get("run", "")) for s in job["steps"])
+    for lock in ("lock-windows-py312.txt", "lock-linux-py312.txt"):
+        assert re.search(rf"pip_audit .*requirements/{re.escape(lock)} --require-hashes", commands)
+    assert "secrets." not in str(workflow) and "--no-deps" in commands
+
+
+def test_dependabot_keeps_only_the_pinned_actions_current() -> None:
+    config = yaml.safe_load((ROOT / ".github" / "dependabot.yml").read_text(encoding="utf-8"))
+    assert config["version"] == 2
+    (update,) = config["updates"]
+    assert update["package-ecosystem"] == "github-actions" and update["directory"] == "/"
+    assert update["schedule"]["interval"] == "weekly"
+    # the Python dependencies are locked with hashes for two platforms; a bot cannot re-lock them
+    assert "pip" not in str(config).replace("pip-", "")
+
+
+def test_the_security_policy_names_the_private_reporting_route_and_the_weekly_audit() -> None:
+    text = (ROOT / "SECURITY.md").read_text(encoding="utf-8")
+    assert "Report a vulnerability" in text and "do **not** open a public issue" in text
+    assert "dependency-audit.yml" in text and "every Monday" in text
+    assert "no released version yet" in text.replace("**", "")

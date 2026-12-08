@@ -14,6 +14,7 @@ from binary_bot.diagnostics.checks import CheckStatus
 from binary_bot.diagnostics.report import (
     InstrumentDiagnostics,
     build_report,
+    render_text,
     text_path_for,
     write_report,
 )
@@ -137,6 +138,42 @@ def test_free_text_from_events_is_redacted_too() -> None:
     )
     blob = json.dumps(build_report(inputs(operational_events=events), NOW).to_dict())
     assert "Alice" not in blob and "hunter2" not in blob
+
+
+# ------------------------------------------------------- a configured path that was not used (F18)
+
+NOTICE = (
+    r"Configured MT5 path does not exist: C:\Users\Alice\gone\terminal64.exe. Using "
+    r"C:\Program Files\MetaTrader 5\terminal64.exe instead. Fix or clear the terminal path in Settings."
+)
+
+
+def test_a_clean_connection_has_an_empty_notice_and_no_extra_check() -> None:
+    report = build_report(inputs(), NOW)
+    assert report.to_dict()["connection"]["notice"] == ""
+    assert "NOTICE" not in render_text(report)
+    assert all(c.name != "Terminal path set in Settings" for c in report.checks)
+    assert report.to_dict()["verdict"]["passed"] == len(
+        report.checks
+    )  # no SKIP or WARN row appears
+
+
+def test_a_replaced_terminal_path_is_in_the_json_the_text_and_the_verdict() -> None:
+    base = inputs()
+    report = build_report(inputs(connection=replace(base.connection, notice=NOTICE)), NOW)
+    data = report.to_dict()
+    assert data["connection"]["notice"].startswith(
+        "Configured MT5 path does not exist: C:\\Users\\<user>"
+    )
+    assert "Alice" not in json.dumps(data) and "Alice" not in render_text(report)
+    (check,) = [c for c in report.checks if c.name == "Terminal path set in Settings"]
+    assert check.status is CheckStatus.WARN and "<user>" in check.detail
+    assert data["verdict"]["warnings"] == 1 and data["verdict"]["failed"] == 0
+    lines = render_text(report).splitlines()
+    notice_line = next(line for line in lines if line.startswith("  NOTICE: "))
+    assert "Using C:\\Program Files\\MetaTrader 5\\terminal64.exe instead" in notice_line
+    # the notice sits in the connection block, right after the terminal path line
+    assert lines[lines.index(notice_line) - 1].startswith("  terminal path: ")
 
 
 # ------------------------------------------------------------------------- what it detects
