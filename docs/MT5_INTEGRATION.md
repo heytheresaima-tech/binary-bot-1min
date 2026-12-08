@@ -88,6 +88,11 @@ offset is measured from fresh ticks, never hard-coded; until it is verified noth
 shows the measured offset and the clock state, and Diagnostics shows the measured delays (scheduler delay,
 processing time, MT5 response time).
 
+A tick counts as *fresh* evidence only when it **changed between two of the application's own polls**. The very
+first tick read after a start may be hours old (closed or quiet market); counting it let five stale ticks, one
+per pair, "verify" a wrong offset (audit finding F17). In a closed market the clock therefore stays
+unverified, which is the truth.
+
 ## Not verified on a real terminal
 
 All MT5 behaviour was developed against test doubles of the `MetaTrader5` API (clearly separated under
@@ -107,6 +112,45 @@ Windows. These points have **not** been observed on a real terminal and are the 
 * whether `copy_rates_from_pos` returns nothing right after `symbol_select` (the application now retries an
   instrument whose history is not ready, after 5 s, 10 s, 20 s, 40 s and then every 60 s).
 
-`tests/mt5_live/` holds read-only checks for exactly these points. They run only on Windows with a terminal
-and only when asked (`pytest tests/mt5_live --run-mt5-live`), never in CI, and they have **not** been run by
-the author.
+## The live-terminal tests (`tests/mt5_live`)
+
+Read-only checks for exactly the points above, to be run by you on the Windows PC that has the terminal:
+
+```
+pytest tests/mt5_live --run-mt5-live -s        # terminal started and logged in; about 5 minutes
+```
+
+**Safety.** They only *attach* to a terminal that is already running and never launch one (with none running
+they skip and say so); they never close or restart it, they only detach at the end. They read data; the one
+write is adding the five pairs to Market Watch, which the application does as well. Nothing can trade: a unit
+test (`test_mt5_readonly_guard.py`) limits the application to an allow-list of read functions
+(`initialize`, `shutdown`, `last_error`, `terminal_info`, `symbols_get`, `symbol_info`, `symbol_select`,
+`symbol_info_tick`, `copy_rates_from_pos`), forbids every order, position, history-deal and account function
+in the code, and checks that no login, password or server is ever passed. Another test
+(`test_live_tests_stay_out_of_ci.py`) proves that no workflow can start them and that without the flag they
+are all skipped. They create nothing outside pytest's temporary folder.
+
+**What they check** (the rules are in `binary_bot.diagnostics.checks`, unit-tested with good and bad data):
+
+| Test | Passes when |
+|---|---|
+| terminal connected | the terminal is connected to its trade server and keeps enough bars per chart ("Max bars in chart") |
+| five pairs resolve | all five resolve to a broker symbol and none is ambiguous (otherwise: pin names in `market.symbol_overrides`) |
+| history, per pair | at least 400 closed M1 candles, strictly increasing, on the minute grid, valid OHLC, forming candle newer than the last closed one |
+| server offset | measured from fresh ticks, a multiple of 15 minutes, plausible, clock skew within the limits |
+| forming candle = current server minute, per pair | the forming candle opens at the current minute of the broker's clock: **the proof of the time convention** |
+| ticks fresh | every pair delivered a changing tick within the freshness limit (skipped at the weekend) |
+| pairs agree | all five show the same forming candle (a one-minute difference is retried three times before it counts) |
+| new candle at the boundary | every pair's new candle is seen within 3 s of the PC-clock minute boundary (the engine's own lateness limit) |
+| terminal reuse | the application attaches to the running terminal (`auto_launch` off) and no new terminal process appears |
+| whole engine, two boundaries | every thread of the application, against the terminal, for about two minutes: every ready instrument completes two analyses, none later than 3 s |
+
+A SKIP means nothing could be concluded (market closed, no fresh ticks) and is **never** a pass.
+
+**How the suite itself was checked.** The author had no terminal, so the suite was rehearsed in real time
+against a clock-driven double of the `MetaTrader5` module (`tests/fixtures/realtime_mt5_module.py`; run it with
+`PYTHONPATH=src:tests pytest tests/mt5_live --run-mt5-live -p fixtures.live_simulation_plugin -s`): all 18 tests
+passed (2 min 43 s), and each of seven injected faults (bar times in UTC while ticks use the broker clock,
+stale history, the forming bar leaking into the closed series, one pair a minute behind, a silent market,
+a candle that appears 6 s late, a disconnected terminal) made exactly the intended tests fail. This proves
+the suite's logic, **not** that a real terminal behaves like the double; the suite has not been run on one.

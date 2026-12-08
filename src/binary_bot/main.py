@@ -24,7 +24,7 @@ import os
 import sys
 import tempfile
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, MutableMapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -43,6 +43,7 @@ from binary_bot.core.clock import Clock, SystemClock
 from binary_bot.core.enums import ConnectionState, EngineState
 from binary_bot.core.events import ErrorOccurred, StartupProgress
 from binary_bot.core.exceptions import DatabaseError
+from binary_bot.diagnostics.redact import redact_path
 from binary_bot.infrastructure.database.database import Database
 from binary_bot.infrastructure.database.migrations import apply_migrations
 from binary_bot.infrastructure.logging.logger import (
@@ -67,6 +68,12 @@ EXIT_USAGE = 2
 EXIT_ALREADY_RUNNING = 3
 #: How long the self-check waits for the MetaTrader 5 connection to reach CONNECTED or ERROR.
 SELF_CHECK_SETTLE_SECONDS = 15.0
+#: ``offscreen`` needs no display (CI, servers); ``native`` uses the real windowing system, which on Windows
+#: loads ``qwindows.dll``, the platform plugin every user's window depends on.
+SELF_CHECK_PLATFORMS = ("offscreen", "native")
+#: The Qt platform name that proves the real plugin loaded, per operating system.
+EXPECTED_NATIVE_PLATFORM = {"win32": "windows", "darwin": "cocoa"}
+QT_PLUGIN_FOLDERS = ("platforms", "styles", "imageformats", "iconengines")
 _FIRST_STEPS = (
     "Loading settings",
     "Starting logging",
@@ -126,6 +133,15 @@ def build_parser() -> argparse.ArgumentParser:
         "--self-check-output",
         type=Path,
         help="also write the self-check report (JSON) to this file",
+    )
+    parser.add_argument(
+        "--self-check-platform",
+        choices=SELF_CHECK_PLATFORMS,
+        default="offscreen",
+        help=(
+            "Qt platform for --self-check: 'offscreen' (default, needs no display) or 'native' "
+            "(the real windowing system; on Windows this proves the qwindows plugin is in the build)"
+        ),
     )
     return parser
 
@@ -272,14 +288,81 @@ def _mt5_package_status() -> str:
     return "importable"
 
 
-def run_self_check(options: Options, report_path: Path | None = None) -> int:
+def prepare_qt_platform(requested: str, env: MutableMapping[str, str]) -> str:
+    """Set up ``QT_QPA_PLATFORM`` for a self-check and return the platform that will be used.
+
+    ``offscreen`` is only a default: an explicit choice of the caller wins. ``native`` removes a forced
+    ``offscreen`` (for example a CI-wide setting) so the real windowing system is what gets tested.
+    """
+    if requested == "native":
+        env.pop("QT_QPA_PLATFORM", None)
+        return "native"
+    env.setdefault("QT_QPA_PLATFORM", "offscreen")
+    return env["QT_QPA_PLATFORM"]
+
+
+def expected_qt_platform(requested: str, system: str) -> str | None:
+    """The Qt platform name the request must end up with, or None when nothing can be asserted."""
+    if requested == "offscreen":
+        return "offscreen"
+    return EXPECTED_NATIVE_PLATFORM.get(system)
+
+
+def is_within(path: Path, parent: Path) -> bool:
+    """Whether ``path`` is ``parent`` or lies below it (case-insensitive on Windows)."""
+    child = os.path.normcase(os.path.abspath(path))
+    root = os.path.normcase(os.path.abspath(parent)).rstrip(os.sep)
+    return child == root or child.startswith(root + os.sep)
+
+
+def install_layout(
+    *, executable: Path, frozen: bool, data_dir: Path, cwd: Path
+) -> dict[str, object]:
+    """Where the program lives and where it would keep its data (paths with the user name removed)."""
+    install_dir = executable.parent if frozen else Path(__file__).resolve().parent
+    return {
+        "frozen": frozen,
+        "executable": redact_path(str(executable)),
+        "install_dir": redact_path(str(install_dir)),
+        "default_data_dir": redact_path(str(data_dir)),
+        "data_dir_outside_install_dir": not is_within(data_dir, install_dir),
+        "working_directory": redact_path(str(cwd)),
+    }
+
+
+def qt_runtime_report(qt_app: object) -> dict[str, object]:
+    """Which Qt this is, which platform plugin it loaded and which plugins the build contains."""
+    import PySide6
+    from PySide6.QtCore import QLibraryInfo, qVersion
+    from PySide6.QtGui import QGuiApplication
+
+    plugins_root = Path(QLibraryInfo.path(QLibraryInfo.LibraryPath.PluginsPath))
+    plugins: dict[str, list[str]] = {}
+    for folder in QT_PLUGIN_FOLDERS:
+        directory = plugins_root / folder
+        plugins[folder] = (
+            sorted(f.stem for f in directory.iterdir() if f.is_file()) if directory.is_dir() else []
+        )
+    platform = qt_app.platformName() if isinstance(qt_app, QGuiApplication) else "unknown"
+    return {
+        "qt_version": qVersion(),
+        "pyside_version": PySide6.__version__,
+        "qt_platform": platform,
+        "qt_plugins_path": redact_path(str(plugins_root)),
+        "qt_plugins": plugins,
+    }
+
+
+def run_self_check(
+    options: Options, report_path: Path | None = None, *, platform: str = "offscreen"
+) -> int:
     """Start the real application headless, watch it come up and go down, report what happened.
 
     This proves the installed program (all libraries, the database, the window, the engine threads)
     starts and stops cleanly on this machine. It deliberately does NOT claim MetaTrader 5 works:
     without a terminal it reports the engine waiting for / failing to find one.
     """
-    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    requested = prepare_qt_platform(platform, os.environ)
     from PySide6.QtWidgets import QApplication
 
     report: dict[str, object] = {"version": __version__, "checks": {}, "ok": False}
@@ -299,6 +382,7 @@ def run_self_check(options: Options, report_path: Path | None = None) -> int:
             )
             options = Options(data_dir=Path(scratch.name), autostart=True, install_hooks=False)
         checks["mt5_package"] = _mt5_package_status()
+        started_at = time.monotonic()
         application = bootstrap(options)
         qt_app = QApplication.instance()
         if qt_app is None:  # pragma: no cover - bootstrap just created it
@@ -306,6 +390,19 @@ def run_self_check(options: Options, report_path: Path | None = None) -> int:
         runtime = application.runtime
         window = application.window
         checks["window_created"] = window.isVisible()
+        checks["startup_seconds"] = round(time.monotonic() - started_at, 3)
+        checks.update(qt_runtime_report(qt_app))
+        checks["qt_platform_requested"] = requested
+        wanted = expected_qt_platform(platform, sys.platform)
+        checks["qt_platform_matches_request"] = wanted is None or checks["qt_platform"] == wanted
+        checks.update(
+            install_layout(
+                executable=Path(sys.executable),
+                frozen=bool(getattr(sys, "frozen", False)),
+                data_dir=resolve_data_dir(),  # where a normal start would keep its data (not used here)
+                cwd=Path.cwd(),
+            )
+        )
         # The engine reports "started" while it is still looking for the terminal, so wait until the
         # connection has settled (connected, or an error that needs the user); otherwise the report
         # would show whichever transient state happened to be current.
@@ -326,6 +423,7 @@ def run_self_check(options: Options, report_path: Path | None = None) -> int:
         checks["connection_detail"] = connection.detail or connection.reason
         checks["engine_started"] = state not in (EngineState.STOPPED, EngineState.STARTING)
         checks["database_file"] = Path(application.db.path).name
+        closing_at = time.monotonic()
         window.close()
         stop_deadline = time.monotonic() + 20.0
         while window.isVisible() and time.monotonic() < stop_deadline:
@@ -333,10 +431,18 @@ def run_self_check(options: Options, report_path: Path | None = None) -> int:
             time.sleep(0.02)
         checks["clean_shutdown"] = not window.isVisible()
         checks["engine_stopped"] = runtime.state is EngineState.STOPPED
+        checks["shutdown_seconds"] = round(time.monotonic() - closing_at, 3)
         application.release()
         ok = all(
             bool(checks[k])
-            for k in ("window_created", "engine_started", "clean_shutdown", "engine_stopped")
+            for k in (
+                "window_created",
+                "engine_started",
+                "clean_shutdown",
+                "engine_stopped",
+                "qt_platform_matches_request",
+                "data_dir_outside_install_dir",
+            )
         ) and not str(checks["mt5_package"]).startswith("MISSING")
         report["ok"] = ok
         exit_code = EXIT_OK if ok else EXIT_FAILED
@@ -376,7 +482,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         return EXIT_OK
     options = Options(data_dir=args.data_dir)
     if args.self_check:
-        return run_self_check(options, args.self_check_output)
+        return run_self_check(options, args.self_check_output, platform=args.self_check_platform)
     return run_gui(options)
 
 

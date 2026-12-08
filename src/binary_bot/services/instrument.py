@@ -314,15 +314,21 @@ class InstrumentMonitor:
     def poll_tick(self) -> None:
         """Read the latest tick (bid/ask, freshness) and feed the server-clock estimator."""
         spec = self._require_spec()
+        previous = self._tick
         try:
-            tick = self._client.poll_tick(spec.broker_symbol, self._tick)
+            tick = self._client.poll_tick(spec.broker_symbol, previous)
         except Exception as exc:
             self._record_failure(f"tick poll failed: {exc}", exc)
             return
         if tick is None:
             return
+        # Only a change seen BETWEEN two of our own polls proves the tick is live. The very first tick
+        # we read may be hours old (closed or quiet market); counting it would let a handful of stale
+        # ticks "verify" a wrong server offset.
         self._server_clock.observe_tick(
-            tick.server_time_s, tick.received_utc.timestamp(), fresh=tick.changed
+            tick.server_time_s,
+            tick.received_utc.timestamp(),
+            fresh=tick.changed and previous is not None,
         )
         with self._state_lock:
             self._tick = tick
