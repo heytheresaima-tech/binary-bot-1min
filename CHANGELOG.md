@@ -37,6 +37,11 @@ It never places orders and never talks to a broker or trading platform.
   and settings; dark and high-contrast themes; resizable, high-DPI aware; single-instance lock.
 - **Packaging:** a one-folder PyInstaller build, a headless `--self-check`, GitHub Actions for CI, the
   Windows build and releases, hash-locked dependencies, a license inventory and third-party notices.
+- **License:** Apache License 2.0 (`LICENSE`, `NOTICE`), declared in the package metadata and shipped in the
+  Windows archive.
+- **Release safety:** the release workflow can be rehearsed ("Run workflow") without publishing anything;
+  packaging is done by a tested script that writes a standard `sha256sum` checksum file and refuses an
+  archive without the executable and the license files.
 
 ### Known limitations
 - **Never run against a real MetaTrader 5 terminal.** All MT5 behaviour was developed against test doubles;
@@ -48,4 +53,3 @@ It never places orders and never talks to a broker or trading platform.
 - The executable is not code-signed, so Windows SmartScreen may warn.
 - Developed and tested locally on Python 3.11; CI verifies Python 3.12 on Ubuntu and Windows. Python 3.13
   is untested.
-- The license in the repository is a placeholder until its owner decides.

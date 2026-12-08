@@ -3,9 +3,12 @@
 A persistent, honest record of what is done, what was verified and how, what is not, and what is next.
 Last updated: 2026-12-08.
 
-**Overall: release candidate 0.1.0. Not ready for a final release.** The application, the engine, the
-backtester and the packaging exist and are tested; but nothing has been run against a real MetaTrader 5
-terminal, no real-market backtest exists, and the license is undecided.
+**Overall: release candidate 0.1.0, unreleased. Not ready for a final release.** The application, the
+engine, the backtester and the packaging exist and are tested; but nothing has been run against a real
+MetaTrader 5 terminal and no real-market backtest exists. The license is Apache-2.0 (the owner's decision,
+[ADR 0010](adr/0010-apache-license.md)). **The owner has put the release on hold**: no tag and no GitHub
+Release exists. They will run the live-terminal checks and a real-data backtest first and then tag
+`v0.1.0-rc.1` themselves ([BUILD_AND_RELEASE.md](BUILD_AND_RELEASE.md)).
 
 ## What is verified, and how
 
@@ -15,6 +18,7 @@ terminal, no real-market backtest exists, and the license is undecided.
 | Lint, format, strict types, secret scan, dependency audit are clean | the same CI jobs | - |
 | Coverage 98 % (gate: 80 %) | local full run on 2026-12-07, Python 3.11; CI enforces the gate | the discovery module (76 %) and Windows-only code paths |
 | The Windows executable builds, starts, shows its window, stops cleanly and has the `MetaTrader5` package importable | `windows-build.yml` on `windows-latest`: it starts the **built** exe with `--self-check` and fails otherwise (green on commit e701ebf) | a real user PC: SmartScreen, antivirus, high-DPI laptops, a real terminal |
+| The release pipeline works up to the publishing step | a **rehearsal** of `release.yml` from the PR branch (2026-12-08, run 47983404448, commit `21f49a0`): tag check, full tests on Ubuntu and Windows, Windows build with the self-check, `sha256sum --check` on Linux of the archive Windows produced, release-notes extraction; the `publish` job was skipped as designed and the repository still had 0 tags and 0 releases afterwards (checked through the API). An earlier rehearsal (run 47982555002) stopped at a red Windows test job and correctly published nothing | the pushed-tag trigger and `gh release create`: never run, because nothing was tagged |
 | One analysis takes about 12-18 ms of processing (p95 18 ms) and memory stays flat | `tests/services/test_instrument.py` performance tests on a 2-vCPU Linux sandbox, Python 3.11, synthetic data | Windows hardware, real broker data |
 | The layered dependency rule holds | `tests/unit/test_architecture.py` | - |
 | MetaTrader 5 behaviour | developed against test doubles only | **everything**: see MT5_INTEGRATION.md "Not verified on a real terminal"; `tests/mt5_live` exists for you to run |
@@ -22,10 +26,13 @@ terminal, no real-market backtest exists, and the license is undecided.
 
 ## Phases (the plan of the master prompt, section 29)
 
-All work is on branch `arena/8115cb79-binary-bot-1min` (base `main` at `0d4d940`), delivered in
-[pull request #1](https://github.com/heytheresaima-tech/binary-bot-1min/pull/1). The repository has only
+All work was done on branch `arena/8115cb79-binary-bot-1min` (base `main` at `0d4d940`).
+[Pull request #1](https://github.com/heytheresaima-tech/binary-bot-1min/pull/1) (phases 1-9) was merged
+into `main` on 2026-12-08 (merge commit `59ab25c`; checked through the GitHub API) after CI had passed on
+its last commit. The license and the release-rehearsal workflow were delivered afterwards in
+[pull request #2](https://github.com/heytheresaima-tech/binary-bot-1min/pull/2). The repository has only
 the default branch `main` and no branch protection, so the branch/PR flow stands in for the
-main/develop/feature layout; merging is done through that pull request. The GitHub connector was
+main/develop/feature layout. The GitHub connector was
 unavailable in the authoring environment, so every GitHub operation used the `git` and `gh` command-line
 tools.
 
@@ -42,9 +49,9 @@ tools.
 | 7 | PySide6 GUI, entry point, live-terminal checks | `c7b03f2` | 784 | one Ubuntu run failed on a race in the self-check, found and fixed later (see "Known issues") |
 | 9 (part) | packaging, workflows, license inventory, icon | `e701ebf` | 799 | green; Windows build green |
 | 8-9 | documentation, performance budget, fixes found by CI annotations | later commits of PR #1 | 846 | see "Known issues" |
-| 8 | integration and performance measurement | in this change | - | - |
-| 9 | documentation, release preparation | in this change | - | - |
-| 10 | final release | **not done** (see "Release readiness") | - | - |
+| 8 | integration and performance measurement | in PR #1 | - | - |
+| 9 | documentation, release preparation | PR #1, then PR #2 (license, release rehearsal, packaging script) | 886 | see PR #2 |
+| 10 | final release | **not done, on hold by the owner** (see "Release readiness") | - | - |
 
 (The phase order in the table is the order they were committed: market processing came before the MT5
 layer.)
@@ -96,26 +103,37 @@ and Qt); a headless self-check start and stop takes about 1.8 s. A candidate opt
 import) was measured and rejected: `scipy.signal`, needed by the indicators, already loads what
 `scipy.stats` needs. *Not measured:* Windows hardware, a real terminal, a multi-hour soak.
 
-**Phase 9 - release preparation.** *Status:* in progress at the time of writing. Documentation set, ADRs,
-roadmap, third-party notices, workflows (`windows-build.yml` and `release.yml`), pull request.
+**Phase 9 - release preparation.** *Status:* complete. *Implemented:* documentation set, ADRs, roadmap,
+third-party notices and license inventory, workflows (`ci.yml`, `windows-build.yml`, `release.yml`), the
+Apache-2.0 license with `NOTICE` and PEP 639 metadata, a tested packaging script (`scripts/package_release.py`:
+zip, `sha256sum`-format checksum file, refuses an archive without the executable and the license files), and a
+release workflow that can be *rehearsed* from the Actions tab without publishing anything (only a pushed
+version tag can reach the step that creates a release; tests prove it). *Tests:* see TESTING.md; workflow
+structure, the release gate and the license are covered by `tests/unit/test_workflows.py`,
+`test_package_release.py` and `test_license.py`. *Limitations:* the release workflow has never run for a real
+tag (nothing was tagged, by the owner's decision). It was rehearsed on GitHub up to, but not including, the
+publishing step (see the table above); the pushed-tag trigger and `gh release create` remain unexercised.
+*Next:* the owner's checks, then the tag.
 
-**Phase 10 - final release.** *Status:* **not done.** See below.
+**Phase 10 - final release.** *Status:* **intentionally not executed.** The owner decided to hold the
+release until they have run the live-terminal checks and a real-data backtest. No tag, no GitHub Release,
+no published binary.
 
 ## Release readiness (section 31)
 
 | Area | State |
 |---|---|
-| Repository | structure, CI, docs, ADRs in place; a pull request from the working branch; merge only after green checks |
+| Repository | structure, CI, docs, ADRs in place; pull request #1 merged after green checks; license Apache-2.0 |
 | Market data | **not verified**: no real terminal; `tests/mt5_live` is the way to verify |
 | Analysis | implemented and tested on synthetic and constructed data; behaviour on real data unknown |
 | Backtesting | implemented; **no real-data run** |
 | GUI | implemented and interaction-tested headless; the built exe starts on a Windows runner |
 | Stability | isolation and shutdown tested; flat memory over 7 simulated hours; **no real-terminal soak** |
-| Release | pipeline exists and its Windows build is verified on a runner; **license undecided** (placeholder "all rights reserved") |
+| Release | pipeline exists; its Windows build is verified on a runner; a rehearsal run is possible; **on hold by the owner - nothing is tagged or published** |
 
-Because the market-data, real-backtest and license items are open, the project stays in release-candidate
-state: a pre-release tag (`v0.1.0-rc.1`) is the most that is justified, and publishing binaries needs the
-owner's licensing decision first.
+Because the market-data and real-backtest items are open, the project stays in release-candidate state: a
+pre-release tag (`v0.1.0-rc.1`) is the most that is justified, and the owner has chosen to hold even that
+until they have run the checks in the roadmap.
 
 ## Known issues and open decisions
 
@@ -131,7 +149,12 @@ owner's licensing decision first.
   in TESTING.md) has not recurred in 8 further runs of the GUI suite under CPU contention, but its cause is
   not proven; a related, reproducible hazard (a Python-owned widget collected on a worker thread crashes Qt)
   was fixed in the test fixtures.
-* The license is a placeholder (all rights reserved) pending the owner's decision.
+* The copyright line in `NOTICE` is the owner's GitHub account name. If a legal name or a company should
+  appear instead, that is a one-line change (ADR 0010).
+* Two parts of the release workflow have never run: the trigger on a pushed tag and the `gh release create`
+  step (the rest was rehearsed, see above). Rehearse again on `main` right before tagging (Actions,
+  "Release", "Run workflow"). If the first real tag fails at the publishing step, look at the Releases page:
+  delete any partial release and the tag, fix the cause, and tag again.
 * The executable is unsigned.
 * Local development used Python 3.11 only ([ADR 0001](adr/0001-python-version-and-verification.md)).
 * GitHub Actions job logs and artifacts are not reachable from the authoring sandbox; build results were

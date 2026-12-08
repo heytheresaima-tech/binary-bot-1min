@@ -4,8 +4,8 @@ Binary Bot 1 Min is built on the open-source components below. The complete list
 with every license text, is generated from the installed packages' own metadata by
 `scripts/license_inventory.py` and shipped in the zip as `THIRD_PARTY_LICENSES.txt`.
 
-This file is information, not legal advice. The project's own license is still to be decided by its
-owner (see `LICENSE`).
+Binary Bot 1 Min itself is licensed under the Apache License 2.0 (see `LICENSE` and `NOTICE`, and
+[ADR 0010](docs/adr/0010-apache-license.md)). This file is information, not legal advice.
 
 ## Runtime components
 

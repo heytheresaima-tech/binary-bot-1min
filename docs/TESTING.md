@@ -15,12 +15,12 @@ runtime libraries `libegl1 libgl1 libxkbcommon0 libdbus-1-3 libfontconfig1 libgl
 
 ## What is tested
 
-On 2026-12-08 there were 846 tests (842 run by default, 4 opt-in; `pytest --collect-only -q` gives the current
+On 2026-12-08 there were 886 tests (882 run by default, 4 opt-in; `pytest --collect-only -q` gives the current
 numbers):
 
 | Area | Tests | What they cover |
 |---|---|---|
-| `tests/unit` | 238 | settings and validation, event bus, clocks and the server-offset estimator, candles, indicators and features (including causality), symbols, data quality, MT5 gateway, connection state machine, discovery logic, logging and redaction, the secret scanner, the package dependency rule, the license inventory, the documentation links |
+| `tests/unit` | 278 | settings and validation, event bus, clocks and the server-offset estimator, candles, indicators and features (including causality), symbols, data quality, MT5 gateway, connection state machine, discovery logic, logging and redaction, the secret scanner, the package dependency rule, the license inventory, the documentation links, the GitHub Actions workflows (structure, SHA pinning, least privilege, the release gate and the shell logic of its steps), the release packaging script, and the license files |
 | `tests/strategies` | 66 | each strategy on constructed scenarios in which the setup does and does not occur, the regime classifier, and properties that must hold for every strategy (determinism, causality, no exceptions on bad input) |
 | `tests/signal_engine` | 58 | every validation layer, scoring, conflict resolution, deduplication, late-signal rejection |
 | `tests/backtesting` | 113 | proxy settlement, simulator, metrics and intervals, partitions, walk-forward, surrogates, CSV import, the command-line tool |

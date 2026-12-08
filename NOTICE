@@ -1,0 +1,14 @@
+Binary Bot 1 Min
+Copyright 2026 heytheresaima-tech
+
+This product is licensed under the Apache License, Version 2.0 (see the LICENSE file).
+
+It is a decision-support tool for manual trading analysis. It does not place orders, and nothing in it
+is financial advice or a promise of any result.
+
+Third-party software that is included in, or required by, this product keeps its own license. The list
+is in THIRD_PARTY_NOTICES.md, and the release archive also contains THIRD_PARTY_LICENSES.txt with the
+full license texts.
+
+MetaTrader and MetaTrader 5 are trademarks of MetaQuotes Ltd. This project is independent of MetaQuotes,
+of any broker and of any trading platform.
