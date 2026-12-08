@@ -57,7 +57,7 @@ def test_a_file_with_a_timestamp_before_1980_does_not_break_packaging(
     """Zip cannot store dates before 1980, and some files in a bundle (copied from wheels built with a
     reproducible-build epoch) carry one: that must not abort the release."""
     old = application / "_internal" / "old_file.txt"
-    old.write_text("from a reproducible build\n", encoding="utf-8")
+    old.write_bytes(b"from a reproducible build\n")  # bytes: write_text would write CRLF on Windows
     os.utime(old, (0, 0))  # 1970-01-01
     archive = packaging.build_archive(application, "1.2.3", tmp_path)
     with zipfile.ZipFile(archive) as bundle:
