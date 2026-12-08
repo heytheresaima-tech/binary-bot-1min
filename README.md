@@ -37,8 +37,11 @@ What is verified, and what is not, is stated plainly in [docs/PROJECT_STATUS.md]
 
 ## Install and first start (Windows 10/11, 64-bit)
 
-> No release has been published yet. Until one is, build the application yourself (see
-> [docs/BUILD_AND_RELEASE.md](docs/BUILD_AND_RELEASE.md)) or run it from source (see *Development*).
+> **No release has been published yet.** The owner is holding the first pre-release (`v0.1.0-rc.1`) until the
+> live-terminal checks and a real-data backtest have been run. Steps 2 and 3 below describe the download
+> that will exist then; until it does, build the application yourself
+> (see [docs/BUILD_AND_RELEASE.md](docs/BUILD_AND_RELEASE.md)) or run it from source (see *Development*). Each Windows build is also uploaded as a CI artifact (a zip
+> with its checksum and the self-check report), but only a published release is a download for users.
 
 1. Install the **MetaTrader 5** terminal from your broker (or MetaQuotes) and log in to a demo or live
    account once. The application does not bundle MT5 and never asks for your password: it uses the
@@ -90,7 +93,7 @@ python -m binary_bot.main --self-check
 |---|---|
 | `src/binary_bot/` | the application: `core`, `configuration`, `market`, `strategies`, `signal_engine`, `backtesting`, `infrastructure`, `services`, `gui`, `application`, `main.py` |
 | `tests/` | unit, strategy, signal-engine, backtesting, integration, service, GUI and opt-in live-terminal tests; `fixtures/` holds test-only doubles |
-| `packaging/`, `scripts/` | the PyInstaller spec, helper scripts (dependency locking, secret scan, icon, license inventory) |
+| `packaging/`, `scripts/` | the PyInstaller spec, helper scripts (dependency locking, secret scan, icon, license inventory, release packaging) |
 | `docs/` | architecture, strategies, signal engine, MT5 integration, backtesting, testing, build and release, troubleshooting, ADRs, roadmap, project status |
 | `.github/workflows/` | CI, Windows build, release |
 
@@ -99,11 +102,13 @@ Documentation: [Architecture](docs/ARCHITECTURE.md) · [Strategies](docs/STRATEG
 [Backtesting](docs/BACKTESTING.md) · [Testing](docs/TESTING.md) ·
 [Build and release](docs/BUILD_AND_RELEASE.md) · [Troubleshooting](docs/TROUBLESHOOTING.md) ·
 [Decisions](docs/adr/README.md) · [Roadmap](docs/ROADMAP.md) · [Project status](docs/PROJECT_STATUS.md) ·
-[Changelog](CHANGELOG.md) · [Third-party notices](THIRD_PARTY_NOTICES.md)
+[Changelog](CHANGELOG.md) · [License](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md)
 
 ## License
 
-The repository currently carries a **placeholder** [LICENSE](LICENSE): the owner has not chosen a license
-yet. Third-party components keep their own licenses ([THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)).
+Binary Bot 1 Min is licensed under the [Apache License 2.0](LICENSE); the attribution is in
+[NOTICE](NOTICE). The software is provided "as is", without warranty of any kind, and it is a
+decision-support tool, not financial advice. Third-party components keep their own licenses
+([THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)).
 MetaTrader is a trademark of MetaQuotes Ltd.; this project is independent of it, of any broker and of any
 trading platform.

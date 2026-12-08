@@ -14,9 +14,11 @@ on:
       - "packaging/**"
       - "scripts/make_icon.py"
       - "scripts/license_inventory.py"
+      - "scripts/package_release.py"
       - "pyproject.toml"
       - "requirements/lock-windows-py312.txt"
       - "LICENSE"
+      - "NOTICE"
       - "THIRD_PARTY_NOTICES.md"
       - ".github/workflows/windows-build.yml"
   workflow_call:
@@ -74,7 +76,7 @@ jobs:
       - name: Add the license files to the bundle
         shell: pwsh
         run: |
-          Copy-Item LICENSE, THIRD_PARTY_LICENSES.txt, THIRD_PARTY_NOTICES.md -Destination dist/BinaryBot1Min/
+          Copy-Item LICENSE, NOTICE, THIRD_PARTY_LICENSES.txt, THIRD_PARTY_NOTICES.md -Destination dist/BinaryBot1Min/
       - name: Self-check the BUILT executable
         shell: pwsh
         run: |
@@ -90,15 +92,12 @@ jobs:
           Write-Host "::notice title=Self-check report::$(($result | ConvertTo-Json -Compress -Depth 6))"
           if (-not $result.ok) { throw "self-check reported ok = false" }
           if ($result.checks.mt5_package -ne "importable") { throw "the MetaTrader5 package is not importable in the build: $($result.checks.mt5_package)" }
-      - name: Zip and checksum
-        shell: pwsh
+      - name: Zip, checksum and check the archive
+        shell: bash
         run: |
-          $name = "BinaryBot1Min-${{ steps.version.outputs.version }}-win64"
-          Compress-Archive -Path "dist/BinaryBot1Min" -DestinationPath "$name.zip"
-          $hash = (Get-FileHash "$name.zip" -Algorithm SHA256).Hash.ToLower()
-          "$hash  $name.zip" | Out-File -Encoding ascii "$name.zip.sha256"
-          Get-Content "$name.zip.sha256" | Write-Host
-          Get-ChildItem "$name.zip" | ForEach-Object { Write-Host ("{0}: {1:N1} MB" -f $_.Name, ($_.Length / 1MB)) }
+          python scripts/package_release.py dist/BinaryBot1Min "${{ steps.version.outputs.version }}"
+          # the release job runs exactly this check on the downloaded files
+          sha256sum --check ./*.zip.sha256
       - name: Upload the build
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

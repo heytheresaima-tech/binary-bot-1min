@@ -14,3 +14,4 @@ from it. A decision is never edited away; when it changes, a new record supersed
 | [0007](0007-pyside6-and-one-folder-build.md) | PySide6 and a PyInstaller one-folder build | Accepted |
 | [0008](0008-dependency-pinning.md) | Exact pins plus hash-locked, per-platform requirement files | Accepted |
 | [0009](0009-manual-assistance-only.md) | Manual trading assistance only: no execution, no platform automation | Accepted |
+| [0010](0010-apache-license.md) | The project is licensed under Apache-2.0 | Accepted |

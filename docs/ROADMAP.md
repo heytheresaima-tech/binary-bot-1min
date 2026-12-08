@@ -12,7 +12,8 @@ Honest list of what is not done and what would come next. Nothing here is promis
    plausible outcomes.
 3. **Forward-test live** for a meaningful number of decided signals (hundreds, not dozens) and compare the
    live proxy results with the backtest.
-4. **Choose a license** (the repository carries a placeholder) and confirm the third-party notices.
+
+(The license question is settled: Apache-2.0, see [ADR 0010](adr/0010-apache-license.md).)
 
 ## Product work
 
