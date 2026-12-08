@@ -64,6 +64,8 @@ EXIT_OK = 0
 EXIT_FAILED = 1
 EXIT_USAGE = 2
 EXIT_ALREADY_RUNNING = 3
+#: How long the self-check waits for the MetaTrader 5 connection to reach CONNECTED or ERROR.
+SELF_CHECK_SETTLE_SECONDS = 15.0
 _FIRST_STEPS = (
     "Loading settings",
     "Starting logging",
@@ -303,11 +305,17 @@ def run_self_check(options: Options, report_path: Path | None = None) -> int:
         runtime = application.runtime
         window = application.window
         checks["window_created"] = window.isVisible()
-        deadline = time.monotonic() + 8.0
+        # The engine reports "started" while it is still looking for the terminal, so wait until the
+        # connection has settled (connected, or an error that needs the user); otherwise the report
+        # would show whichever transient state happened to be current.
+        deadline = time.monotonic() + SELF_CHECK_SETTLE_SECONDS
         while time.monotonic() < deadline:
             qt_app.processEvents()
-            state = runtime.state
-            if state not in (EngineState.STOPPED, EngineState.STARTING):
+            started = runtime.state not in (EngineState.STOPPED, EngineState.STARTING)
+            if started and runtime.connection().state in (
+                ConnectionState.CONNECTED,
+                ConnectionState.ERROR,
+            ):
                 break
             time.sleep(0.02)
         state = runtime.state
@@ -335,6 +343,11 @@ def run_self_check(options: Options, report_path: Path | None = None) -> int:
             checks["note"] = (
                 "MetaTrader 5 was not found on this machine (expected on a build server); "
                 "the application itself started and stopped cleanly."
+            )
+        elif connection.state is not ConnectionState.CONNECTED:
+            checks["note"] = (
+                f"The MetaTrader 5 connection had not settled ({connection.state.value}) after "
+                f"{SELF_CHECK_SETTLE_SECONDS:g} s; the application itself started and stopped cleanly."
             )
     except StartupError as exc:
         checks["error"] = str(exc)

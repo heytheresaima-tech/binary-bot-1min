@@ -39,7 +39,7 @@ tools.
 | 5 | signal engine: ten layers, scoring, conflict resolution, publication gate | `b0055d4` | 315 | green |
 | 6 | backtesting | `b08a8db` | 428 | green |
 | 7a | live services: monitors, scheduler, workers, health | `73ee9a2` | 527 | green |
-| 7 | PySide6 GUI, entry point, live-terminal checks | `c7b03f2` | 784 | one Ubuntu run failed, the next run of the same tests passed (see "Known issues") |
+| 7 | PySide6 GUI, entry point, live-terminal checks | `c7b03f2` | 784 | one Ubuntu run failed on a race in the self-check, found and fixed later (see "Known issues") |
 | 9 (part) | packaging, workflows, license inventory, icon | `e701ebf` | 799 | green; Windows build green |
 | 8 | integration and performance measurement | in this change | - | - |
 | 9 | documentation, release preparation | in this change | - | - |
@@ -83,7 +83,7 @@ segmentation, confidence intervals, surrogates, reports, CLI. *Tests:* 428 cumul
 monitors, boundary scheduler, bounded workers, health, storage before publishing; the full PySide6
 application, entry point, single-instance lock, self-check. *Tests:* 784 collected at the GUI commit (780
 passed locally, 4 opt-in skipped), 244 GUI tests today. *Limitations:* not seen on a real Windows desktop
-with scaling; no real terminal; one unexplained Ubuntu CI failure (see below).
+with scaling; no real terminal.
 
 **Phase 8 - integration and performance.** *Status:* measured, nothing needed optimising. A single
 analysis (all five real strategies, 2000-bar history, real SQLite) took p50 12-15 ms, p95 16-22 ms, max 58 ms
@@ -118,11 +118,18 @@ owner's licensing decision first.
 
 ## Known issues and open decisions
 
-* **Flaky Ubuntu CI run.** On commit `c7b03f2` the Ubuntu test job failed once; the identical test code
-  passed on the next commit. The job log could not be read from the sandbox. A related flake (a timeout in
-  `test_the_pool_is_bounded`) was seen locally once; a reproducible cause was found in how Qt widgets are
-  destroyed (see TESTING.md) and fixed in the test fixtures, but it is not proven to be the same failure.
-  CI now writes failing test names as annotations; if it recurs the name will be visible.
+* **Flaky Ubuntu CI runs (explained and fixed).** The Ubuntu test job failed on commits `c7b03f2` and
+  `f2945ac` and passed on others with the same code. The job logs could not be read from the sandbox, so CI
+  was changed to write failing test names as annotations; the second failure named the test:
+  `test_the_self_check_notes_that_a_missing_terminal_proves_nothing_about_mt5`. Cause: the headless
+  self-check reported the connection state as soon as the engine said "started", while the terminal search
+  was still running, so on a slow machine the report said DISCOVERING instead of ERROR. This was a real race
+  in `--self-check` (it could also have shown a transient state in the Windows build report); the check now
+  waits for the connection to settle, with two regression tests.
+* **A different, once-seen local timeout** (`test_the_pool_is_bounded`, before the fixture change described
+  in TESTING.md) has not recurred in 8 further runs of the GUI suite under CPU contention, but its cause is
+  not proven; a related, reproducible hazard (a Python-owned widget collected on a worker thread crashes Qt)
+  was fixed in the test fixtures.
 * The license is a placeholder (all rights reserved) pending the owner's decision.
 * The executable is unsigned.
 * Local development used Python 3.11 only ([ADR 0001](adr/0001-python-version-and-verification.md)).

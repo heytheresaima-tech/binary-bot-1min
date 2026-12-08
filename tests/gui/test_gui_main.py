@@ -7,6 +7,7 @@ import logging
 import os
 import subprocess
 import sys
+import time
 from collections import deque
 from collections.abc import Callable, Iterator
 from pathlib import Path
@@ -501,6 +502,47 @@ def test_the_self_check_notes_that_a_missing_terminal_proves_nothing_about_mt5(
     assert report["checks"]["connection_state"] == "ERROR"
     assert "MetaTrader 5 was not found on this machine" in report["checks"]["note"]
     assert report["ok"] is True  # the application started and stopped; MT5 itself was not exercised
+
+
+def test_the_self_check_waits_for_the_connection_to_settle_instead_of_reporting_a_transient_state(
+    qapp: QApplication, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The engine reports "started" while it is still looking for the terminal; a slow search (a busy
+    build machine) used to leave DISCOVERING in the report, and a CI run failed on exactly that."""
+    from binary_bot.infrastructure.mt5.discovery import TerminalDiscovery
+
+    original = TerminalDiscovery.discover
+
+    def slow_search(self: TerminalDiscovery, manual_path: str | None = None) -> object:
+        time.sleep(0.8)  # long enough for the engine to be "started" while still discovering
+        return original(self, manual_path)
+
+    monkeypatch.setattr(TerminalDiscovery, "discover", slow_search)
+    monkeypatch.setattr(entry, "RealMt5Api", waiting_api)
+    monkeypatch.setattr(entry, "mt5_package_supported", lambda: False)
+    assert run_self_check(Options(), None) == EXIT_OK
+    checks = json.loads(capsys.readouterr().out)["checks"]
+    assert checks["connection_state"] == "ERROR"  # settled, not DISCOVERING
+    assert "was not found on this machine" in checks["note"]
+
+
+def test_a_connection_that_never_settles_is_reported_as_such_not_as_a_failure(
+    qapp: QApplication, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(entry, "SELF_CHECK_SETTLE_SECONDS", 1.0)
+    monkeypatch.setattr(entry, "mt5_package_supported", lambda: False)
+    discovery = FakeDiscovery([EXE])
+    discovery.running = [(4242, EXE)]  # a terminal that is running but never accepts the connection
+    real_bootstrap = entry.bootstrap
+    monkeypatch.setattr(
+        entry,
+        "bootstrap",
+        lambda options, **kw: real_bootstrap(options, api=waiting_api(), discovery=discovery, **kw),
+    )
+    assert run_self_check(Options(), None) == EXIT_OK  # the application itself started and stopped
+    checks = json.loads(capsys.readouterr().out)["checks"]
+    assert checks["connection_state"] not in ("CONNECTED", "ERROR")
+    assert "had not settled" in checks["note"] and "after 1 s" in checks["note"]
 
 
 def test_create_application_sets_the_identity_the_style_and_fractional_scaling() -> None:

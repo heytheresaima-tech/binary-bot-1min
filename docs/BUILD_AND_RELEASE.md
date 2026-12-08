@@ -25,7 +25,8 @@ dist\BinaryBot1Min\BinaryBot1Min.exe --self-check --self-check-output self-check
 ## The self-check
 
 `BinaryBot1Min.exe --self-check [--self-check-output FILE]` starts the real application headless in a
-scratch data folder (that is deleted again), waits for the engine to come up, closes the window, waits for
+scratch data folder (that is deleted again), waits for the engine to come up and for the MetaTrader 5
+connection to settle (connected, or an error that needs the user; up to 15 s), closes the window, waits for
 the engine to stop, and writes a JSON report. It succeeds only if the window was created, the engine
 started, the shutdown was clean and the engine stopped, and (in a Windows build) the `MetaTrader5` package
 is importable. It **never launches a terminal** (`auto_launch` is off in the scratch settings) and never

@@ -46,7 +46,7 @@ At the time of writing there are 799 tests (795 run by default, 4 opt-in):
   Screenshots were looked at while building, but no test claims correctness from a screenshot.
 * **Qt object lifetime.** GUI tests pause Python's cyclic garbage collector and delete the widgets they
   leave behind on the GUI thread. A parentless widget that is collected on a worker thread crashes Qt (this
-  was reproduced with a minimal script and probably explains one unexplained timeout seen early on).
+  was reproduced with a minimal script; it may explain one timeout seen early on, which has not recurred).
 * **Threads.** The services tests fail if any engine thread (`bb-mt5`, `bb-scheduler`, `bb-health`,
   `bb-analysis-N`) outlives its test.
 * **GitHub Actions annotations.** When a test fails on CI, `tests/conftest.py` also writes an annotation
