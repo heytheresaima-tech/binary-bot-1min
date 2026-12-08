@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import math
+from dataclasses import replace
 
 import numpy as np
 import pytest
@@ -18,8 +19,14 @@ from binary_bot.backtesting.metrics import (
     VERDICT_SMALL,
     compute_stats,
 )
+from binary_bot.backtesting.parity import WindowParity
 from binary_bot.backtesting.report import REPORT_SCHEMA, BacktestReport, jsonable, render_markdown
-from binary_bot.backtesting.runner import BacktestCancelledError, derive_verdict, run_backtest
+from binary_bot.backtesting.runner import (
+    BacktestCancelledError,
+    _warnings,
+    derive_verdict,
+    run_backtest,
+)
 from binary_bot.configuration.settings import AppSettings
 from binary_bot.core.enums import Direction, OutcomeResult
 from binary_bot.market import indicators
@@ -282,6 +289,10 @@ def test_walk_forward_can_veto_a_favourable_out_of_sample_partition() -> None:
     assert "Walk-forward pooled" in detail and "65.0%" in detail
     confirmed, _ = derive_verdict(lucky, stats_for(255, 145))
     assert confirmed == VERDICT_CANDIDATE
+    undecided = stats_for(224, 176)  # 56% on 400: above break-even, but not distinguishable from it
+    assert undecided.verdict == VERDICT_NO_EDGE
+    verdict, _ = derive_verdict(lucky, undecided)
+    assert VERDICT_CANDIDATE not in verdict and "did not confirm" in verdict
 
 
 def test_unconfirmed_candidate_says_so_instead_of_staying_silent() -> None:
@@ -384,3 +395,116 @@ def test_no_signals_is_a_valid_outcome_and_is_reported_as_such() -> None:
     rep = run_backtest(flat, SETTINGS, config(walk_forward=WalkForwardConfig(enabled=False)))
     assert rep.overall.n_signals == 0 and rep.verdict == "NO SIGNALS"
     assert any("NO SIGNAL is a valid result" in w for w in rep.warnings)
+
+
+# ------------------------------------------------------ guards against over-reading a result
+
+
+def test_a_candidate_must_survive_the_correction_for_the_number_of_hypotheses() -> None:
+    borderline = stats_for(244, 156)  # 61% on 400: p = 0.0158, a candidate when tested alone
+    confirming = stats_for(255, 145)
+    assert borderline.verdict == VERDICT_CANDIDATE
+    assert borderline.p_value is not None and 0.01 < borderline.p_value < 0.05 / 3
+    assert derive_verdict(borderline, confirming)[0] == VERDICT_CANDIDATE
+    assert derive_verdict(borderline, confirming, family_size=3)[0] == VERDICT_CANDIDATE
+    verdict, detail = derive_verdict(borderline, confirming, family_size=5)
+    assert verdict == (
+        f"{VERDICT_NO_EDGE} - the out-of-sample partition looked favourable but it is not "
+        "significant after correcting for 5 hypotheses tested (needs p < 0.0100, observed p = 0.0158)"
+    )
+    assert "Out-of-sample: 400 decided signals, win rate 61.0%" in detail  # the facts are unchanged
+    strong = stats_for(250, 150)  # p = 0.0029: survives a family of ten, not of twenty
+    assert derive_verdict(strong, confirming, family_size=10)[0] == VERDICT_CANDIDATE
+    assert derive_verdict(strong, confirming, family_size=20)[0].startswith(VERDICT_NO_EDGE)
+
+
+def test_the_hypothesis_limit_is_strict_and_a_missing_p_value_never_passes() -> None:
+    borderline, confirming = stats_for(244, 156), stats_for(255, 145)
+    limit = 0.05 / 5
+    at_limit = replace(borderline, p_value=limit)
+    just_below = replace(borderline, p_value=limit * 0.999)
+    assert (
+        "not significant after correcting" in derive_verdict(at_limit, confirming, family_size=5)[0]
+    )
+    assert derive_verdict(just_below, confirming, family_size=5)[0] == VERDICT_CANDIDATE
+    unknown = replace(borderline, p_value=None)
+    assert "no p-value" in derive_verdict(unknown, confirming, family_size=2)[0]
+    assert derive_verdict(unknown, confirming, family_size=1)[0] == VERDICT_CANDIDATE
+
+
+def test_a_candidate_is_withdrawn_when_the_spread_filter_could_not_be_applied() -> None:
+    borderline, confirming = stats_for(250, 150), stats_for(255, 145)
+    verdict, _ = derive_verdict(borderline, confirming, spread_unfiltered=True)
+    assert verdict == (
+        f"{VERDICT_NO_EDGE} - the out-of-sample partition looked favourable but the data has no "
+        "usable spread, so the live spread filter was not applied (see the warnings)"
+    )
+    assert derive_verdict(borderline, confirming, spread_unfiltered=False)[0] == VERDICT_CANDIDATE
+
+
+def test_every_reason_to_withdraw_a_candidate_is_listed_in_order() -> None:
+    borderline = stats_for(244, 156)
+    contradicting = stats_for(200, 200)
+    verdict, _ = derive_verdict(borderline, contradicting, family_size=5, spread_unfiltered=True)
+    walk, family, spread = (
+        verdict.index("walk-forward did not confirm it"),
+        verdict.index("not significant after correcting for 5"),
+        verdict.index("no usable spread"),
+    )
+    assert walk < family < spread and verdict.count("; ") == 2
+    assert verdict.startswith(
+        f"{VERDICT_NO_EDGE} - the out-of-sample partition looked favourable but "
+    )
+
+
+def test_verdicts_other_than_a_candidate_are_not_touched_by_the_guards() -> None:
+    below, small = stats_for(150, 250), stats_for(30, 10)
+    plain = derive_verdict(below, below)
+    assert derive_verdict(below, below, family_size=5, spread_unfiltered=True) == plain
+    assert derive_verdict(small, None, family_size=5, spread_unfiltered=True) == derive_verdict(
+        small, None
+    )
+
+
+def test_warnings_name_the_spread_gap_the_parity_failure_and_the_evaluated_span() -> None:
+    oos = stats_for(250, 150)
+    parity = WindowParity(
+        2000, 50, 50, 90, 8, 0, 1, 1, 1, 0.02, (), "note"
+    )  # 2 differences, 1 material
+    cfg = config()
+    out = _warnings(
+        ar1_series(30),
+        12.0,
+        10,
+        oos,
+        object(),
+        True,
+        cfg,
+        spread_msg="the data carries no spread (every value is 0 or missing), so x",
+        parity=parity,
+    )
+    assert "SPREAD: The data carries no spread (every value is 0 or missing), so x." in out
+    assert (
+        "LIVE-WINDOW PARITY: 1 of 100 sampled decisions would have published a different signal "
+        "when decided from the last 2000 candles only" in " ".join(out)
+    )
+    assert any(w.startswith("Only 12 days of data") for w in out)
+    quiet = _warnings(
+        ar1_series(30),
+        30.0,
+        10,
+        oos,
+        object(),
+        True,
+        cfg,
+        spread_msg=None,
+        parity=replace(parity, material_differences=0),
+    )
+    assert not any(w.startswith(("SPREAD", "LIVE-WINDOW", "Only")) for w in quiet)
+    # differences that would not have changed a published signal are shown in the report, not warned about
+    assert replace(parity, material_differences=0).passed
+    skipped = _warnings(
+        ar1_series(30), 40.0, 10, oos, object(), True, cfg, spread_msg=None,
+        parity=WindowParity(2000, 0, 0, 0, 0, 0, 0, 0, 0, None, (), "not measured: x"),
+    )  # fmt: skip
+    assert not any(w.startswith("LIVE-WINDOW") for w in skipped)

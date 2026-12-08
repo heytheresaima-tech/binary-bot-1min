@@ -22,6 +22,7 @@ REQUIRED = (
     "docs/SIGNAL_ENGINE.md",
     "docs/MT5_INTEGRATION.md",
     "docs/BACKTESTING.md",
+    "docs/REAL_DATA_BACKTEST.md",
     "docs/TESTING.md",
     "docs/BUILD_AND_RELEASE.md",
     "docs/TROUBLESHOOTING.md",

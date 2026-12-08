@@ -1,7 +1,7 @@
 # Project status
 
 A persistent, honest record of what is done, what was verified and how, what is not, and what is next.
-Last updated: 2026-12-08 (pull request #5).
+Last updated: 2026-12-08 (pull request #6).
 
 **Overall: release candidate 0.1.0, unreleased. Not ready for a final release.** The application, the
 engine, the backtester and the packaging exist and are tested; but nothing has been run against a real
@@ -10,16 +10,17 @@ MetaTrader 5 terminal and no real-market backtest exists. The license is Apache-
 Release exists. They will run the live-terminal checks and a real-data backtest first and then tag
 `v0.1.0-rc.1` themselves ([BUILD_AND_RELEASE.md](BUILD_AND_RELEASE.md)).
 
-**Engineering audit (2026-12-08):** [AUDIT_2026-12-08.md](AUDIT_2026-12-08.md) lists 18 findings with
-evidence and status. The audit found, among others, that the `MetaTrader5` package very probably holds the
+**Engineering audit (2026-12-08):** [AUDIT_2026-12-08.md](AUDIT_2026-12-08.md) lists 24 findings with
+evidence and status (F1 to F18 from the audit, F19 to F24 found while fixing). The audit found, among others, that the `MetaTrader5` package very probably holds the
 Python GIL during every call (so a long call can stall the window), that a failed first history load left an
 instrument dead until a reconnect, and that a spread-less CSV export silently loosens a backtest. The fixes
 are delivered as separate pull requests; the audit document is the authority on what is fixed and what is open.
-Fixed so far: F2, F7, F11, F12, F15 (PR #3), F3, F8, F17 (PR #4), F9 (PR #5). **Open:** F1 (now measurable on a
-real machine), F4, F5, F6, F10, F13, F14, F18; F16 is an owner action.
+Fixed so far: F2, F7, F11, F12, F15 (PR #3), F3, F8, F17 (PR #4), F9 (PR #5), F4, F5, F6, F10, F19 to F24
+(PR #6). **Open:** F1 (now measurable on a real machine), F13, F14, F18; F16 is an owner action.
 
-**Next step for the owner:** [WINDOWS_VALIDATION.md](WINDOWS_VALIDATION.md), the checklist for a real Windows PC
-with a logged-in terminal. It has not been performed by anyone yet.
+**Next steps for the owner:** [WINDOWS_VALIDATION.md](WINDOWS_VALIDATION.md), the checklist for a real Windows PC
+with a logged-in terminal, and [REAL_DATA_BACKTEST.md](REAL_DATA_BACKTEST.md), the guide for a backtest on
+real M1 exports of the five pairs. Neither has been performed by anyone yet.
 
 ## What is verified, and how
 
@@ -27,6 +28,7 @@ with a logged-in terminal. It has not been performed by anyone yet.
 |---|---|---|
 | Tests pass on Python 3.12, Ubuntu and Windows | GitHub Actions `CI` (green on every phase commit except the first foundation commit and one flaky Ubuntu run, see below) | Python 3.13+ |
 | Lint, format, strict types, secret scan, dependency audit are clean | the same CI jobs | - |
+| Backtest reports are reproducible and name their inputs | tests, and one measured run (PR #6): a five-instrument batch run twice in separate processes with different `PYTHONHASHSEED` gave identical batch and per-instrument fingerprints | another PC or other library versions (the versions are recorded in every report) |
 | Coverage 98 % (gate: 80 %) | local full run on 2026-12-07, Python 3.11; CI enforces the gate | the discovery module (76 %) and Windows-only code paths |
 | The Windows executable builds, starts, shows its window, stops cleanly and has the `MetaTrader5` package importable | `windows-build.yml` on `windows-latest`: it starts the **built** exe with `--self-check` and fails otherwise (green on commit e701ebf) | a real user PC: SmartScreen, antivirus, high-DPI laptops, a real terminal |
 | The release pipeline works up to the publishing step | a **rehearsal** of `release.yml` from the PR branch (2026-12-08, run 47983404448, commit `21f49a0`): tag check, full tests on Ubuntu and Windows, Windows build with the self-check, `sha256sum --check` on Linux of the archive Windows produced, release-notes extraction; the `publish` job was skipped as designed and the repository still had 0 tags and 0 releases afterwards (checked through the API). An earlier rehearsal (run 47982555002) stopped at a red Windows test job and correctly published nothing | the pushed-tag trigger and `gh release create`: never run, because nothing was tagged |
@@ -141,18 +143,18 @@ merged only after green CI:
 |---|---|---|
 | [#3](https://github.com/heytheresaima-tech/binary-bot-1min/pull/3) | `24045fc` | the audit document and the MT5-binary inspection tool; fixes F2, F7, F11, F12, F15 |
 | [#4](https://github.com/heytheresaima-tech/binary-bot-1min/pull/4) | `2d44bec` | build verification (bundle, native self-check), the rewritten read-only live suite rehearsed against a simulated terminal, redaction; fixes F3, F8, F17 |
-| #5 (this change) | - | diagnostics: `--diagnose`, the exported report, the stall monitor, per-call latency; [WINDOWS_VALIDATION.md](WINDOWS_VALIDATION.md); fixes F9 |
+| [#5](https://github.com/heytheresaima-tech/binary-bot-1min/pull/5) | `d2bb54b` | diagnostics: `--diagnose`, the exported report, the stall monitor, per-call latency; [WINDOWS_VALIDATION.md](WINDOWS_VALIDATION.md); fixes F9. Evidence: CI and Windows build green on the PR head `93d0e88` (including the first run of the diagnose step on the built executable, which has no terminal and failed clearly as designed) and again on the merge commit; 0 tags and 0 releases afterwards |
+| #6 (this change) | - | backtest tooling: five instruments in one command with a multiple-comparison correction, provenance and fingerprints, spread-less data, the streaming loader, the live-window parity check, `--check-data`; [REAL_DATA_BACKTEST.md](REAL_DATA_BACKTEST.md); fixes F4, F5, F6, F10, F19 to F24 |
 
-Still to come: backtest tooling (provenance, a five-instrument batch run with a multiple-comparison guard,
-spread-less data, memory use, window parity: F4, F5, F6, F10), housekeeping (F13, F14, F18), and instructions
-for a real-data backtest. Whether the MetaTrader 5 calls must move to a separate process (F1) depends on what
-the owner's first report shows.
+Still to come: housekeeping (F13, F14, F18) and the final report. Whether the MetaTrader 5 calls must move to a
+separate process (F1) depends on what the owner's first report shows.
 
-Tests at the time of this change: 1202 collected (1184 run by default, 18 opt-in live-terminal tests). The
-full run on Linux, Python 3.11 (the CI matrix runs 3.12): **1183 passed, 19 skipped (the 18 live-terminal tests
-and one Windows-only test), no failure, coverage 97.6 %** (CI gate: 80 %); ruff, ruff format, mypy and the
-secret scan were clean. What the continuous-integration run of this pull request shows is recorded in the
-pull request itself and in the table above once it has merged.
+Tests at the time of this change: 1400 collected (1382 run by default, 18 opt-in live-terminal tests). The
+full run on Linux, Python 3.11 (the CI matrix runs 3.12): **1381 passed, 19 skipped (the 18 live-terminal tests
+and one Windows-only test), no failure, coverage 97.9 %** (CI gate: 80 %); ruff, ruff format, mypy and the
+secret scan were clean. Every new unit of the backtest tooling was mutation-checked by hand (bytecode caching
+off); the only mutants that survive are equivalent ones. What the continuous-integration run of this pull
+request shows is recorded in the pull request itself and in the table above once it has merged.
 
 ## Release readiness (section 31)
 
@@ -161,7 +163,7 @@ pull request itself and in the table above once it has merged.
 | Repository | structure, CI, docs, ADRs in place; pull request #1 merged after green checks; license Apache-2.0 |
 | Market data | **not verified**: no real terminal; `tests/mt5_live` is the way to verify |
 | Analysis | implemented and tested on synthetic and constructed data; behaviour on real data unknown |
-| Backtesting | implemented; **no real-data run** |
+| Backtesting | implemented, with a five-instrument batch mode, provenance and a multiple-comparison correction; the owner's guide exists ([REAL_DATA_BACKTEST.md](REAL_DATA_BACKTEST.md)); **no real-data run** |
 | GUI | implemented and interaction-tested headless; the built exe starts on a Windows runner |
 | Stability | isolation and shutdown tested; flat memory over 7 simulated hours; **no real-terminal soak** |
 | Release | pipeline exists; its Windows build is verified on a runner; a rehearsal run is possible; **on hold by the owner - nothing is tagged or published** |

@@ -7,9 +7,11 @@ Honest list of what is not done and what would come next. Nothing here is promis
 1. **Run the live-terminal checks on a real MetaTrader 5 terminal** (`pytest tests/mt5_live
    --run-mt5-live`) and fix whatever they show: bar and tick time semantics, the measured server offset
    (including across a daylight-saving change), symbol mapping, history depth, terminal restart behaviour.
-2. **Run real-data backtests** (`binary-bot-backtest --csv ...`) over several years of M1 data for the five
-   pairs, and read the verdicts honestly - including NO DETECTABLE EDGE and BELOW BREAK-EVEN, which are
-   plausible outcomes.
+2. **Run real-data backtests** (`binary-bot-backtest --pair EURUSD=... --pair GBPUSD=...`, the procedure is
+   [REAL_DATA_BACKTEST.md](REAL_DATA_BACKTEST.md)) over a year or more of M1 data for the five pairs, and read
+   the verdicts honestly - including NO DETECTABLE EDGE and BELOW BREAK-EVEN, which are plausible outcomes. The
+   first real data will also show whether the application's live window decides like the backtest (the parity
+   check in every report).
 3. **Forward-test live** for a meaningful number of decided signals (hundreds, not dozens) and compare the
    live proxy results with the backtest.
 

@@ -95,7 +95,7 @@ and `observed for 2.5 min`. Each check below is a line of the report; "PASS" is 
 | V05 | Terminal reuse | the connection section: `reused_running_terminal: true`, `launched_by_this_application: false`; and the process count above | the running terminal was attached to, and no second one appeared | a second `terminal64.exe` is a **defect**: stop, close it by hand, keep the report and the process list |
 | V06 | Five symbols | *Five-symbol discovery* | each pair maps to one broker symbol, none ambiguous | "ambiguous": the report lists the alternatives; pin one under `market.symbol_overrides` in `config.json`. "missing": the broker does not offer the pair |
 | V07 | Freshness and time convention | *Tick freshness*, *Server-time offset*, *Forming candle = current server minute* (one per pair), *Closed candles* (one per pair) | every pair delivered changing ticks; the broker's server time was measured (e.g. UTC +2.00 h); **the forming candle opens at the current server minute, which proves the time convention the whole application rests on**; at least 400 ordered closed candles per pair | any FAIL here is the most valuable result: keep the report. A SKIP means the market was quiet or closed: repeat later |
-| V08 | Candle synchronisation | *Candle synchronisation across pairs*, *New-candle detection after the boundary* | all five pairs show the same forming candle; every new candle was noticed within 3 s of the PC-clock boundary (the typical value is shown) | a WARN with one pair a minute apart is retried; a persistent difference is a defect. Late detection means signals would be refused as too late: keep the report |
+| V08 | Candle synchronisation | *Candle synchronisation across pairs*, *New-candle detection after the boundary* | all five pairs show the same forming candle; the **slowest** new candle of each pair was noticed within 3 s of the PC-clock boundary (the slowest value per pair is shown) | a WARN with one pair a minute apart is retried; a persistent difference is a defect. A WARN "a whole minute passed without a new candle" is normal in a quiet market and a problem if it happens in busy hours. Late detection means signals would be refused as too late: keep the report |
 
 Also read, in the same report:
 
@@ -242,7 +242,7 @@ One folder with: `self-check.json`, `diag-1.json`/`.txt`, `diag-window.json`/`.t
   survives losing the terminal and closes cleanly **on this PC, this broker and this terminal build**. That is
   the evidence that was missing for the data path.
 * **What it still does not show:** that the strategies have any edge (that needs the real-data backtest, see
-  [BACKTESTING.md](BACKTESTING.md)), that other brokers or terminal builds behave the same, how the program
+  [REAL_DATA_BACKTEST.md](REAL_DATA_BACKTEST.md) and [BACKTESTING.md](BACKTESTING.md)), that other brokers or terminal builds behave the same, how the program
   behaves over a daylight-saving change, or anything about code signing and antivirus products.
 * **A failure** is a defect to fix, not a check to relax. Send the evidence; do not tag.
 * **When you are satisfied** (all of the above, plus a real-data backtest you have read honestly), follow

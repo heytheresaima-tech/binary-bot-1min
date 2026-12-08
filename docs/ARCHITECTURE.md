@@ -19,7 +19,7 @@ fails when this table is violated.
 | `signal_engine` | the ten validation layers, scoring, conflict resolution, proxy settlement | configuration, core, market, strategies |
 | `infrastructure` | SQLite (database, migrations, repositories), MetaTrader 5 gateway (api, discovery, connection supervisor, market data), structured logging | configuration, core, market |
 | `diagnostics` | the checks that judge real-terminal data (shared with the live tests), the stall monitor, redaction of personal data, and the exportable report (JSON and text); pure functions of plain data | configuration, core, infrastructure, market |
-| `backtesting` | proxy simulator, metrics, splits, walk-forward, surrogate controls, reports, command-line tool | configuration, core, infrastructure, market, signal_engine, strategies |
+| `backtesting` | proxy simulator, metrics, splits, walk-forward, surrogate controls, live-window parity check, provenance and fingerprints, reports, the batch summary, command-line tool | configuration, core, infrastructure, market, signal_engine, strategies |
 | `services` | the live engine: per-instrument monitor, candle scheduler, bounded worker pool, publish guard, runtime | everything except gui and backtesting |
 | `gui` | PySide6 pages, widgets, view-models, theme, event bridge, background runner | application, backtesting (stored reports), configuration, core, diagnostics (building and writing the exported report), infrastructure (repositories), market, signal_engine |
 | `main` | composition root: command line, start-up, self-check, the `--diagnose` run | everything |

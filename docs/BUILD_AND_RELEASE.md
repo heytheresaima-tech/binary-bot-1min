@@ -117,7 +117,8 @@ hold until the checks below have been done on their own machine.
 
 1. Work through [WINDOWS_VALIDATION.md](WINDOWS_VALIDATION.md) on a Windows PC with a logged-in MetaTrader 5
    terminal (it includes `pytest tests/mt5_live --run-mt5-live -s` and `BinaryBot1Min.exe --diagnose`), and run a
-   backtest on real M1 data (`binary-bot-backtest --csv ... --surrogates 20 --out reports --store`). Read the
+   backtest on real M1 data for the five pairs, following
+   [REAL_DATA_BACKTEST.md](REAL_DATA_BACKTEST.md) (`binary-bot-backtest --pair EURUSD=... --out reports`). Read the
    results honestly ([ROADMAP.md](ROADMAP.md)).
 2. Make sure `main` is green (CI and the Windows build) and that `CHANGELOG.md` has a section
    `## [X.Y.Z] - date` that states the limitations honestly. Check the version in `pyproject.toml`.

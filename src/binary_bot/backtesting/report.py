@@ -23,11 +23,13 @@ from binary_bot.backtesting.analysis import (
     WalkForwardResult,
 )
 from binary_bot.backtesting.metrics import PerformanceStats
+from binary_bot.backtesting.parity import WindowParity
+from binary_bot.backtesting.provenance import Provenance
 from binary_bot.backtesting.simulator import CausalityCheck
 from binary_bot.backtesting.surrogates import SurrogateResult
 from binary_bot.backtesting.types import DataSummary, SimulationSummary
 
-REPORT_SCHEMA = 1
+REPORT_SCHEMA = 2  # 2: provenance, live-window parity, spread coverage
 PROXY_BANNER = (
     "PROXY BACKTEST - MT5 candle data with explicit, adjustable settlement assumptions. "
     "It does NOT reproduce any broker's or platform's real results and proves nothing about live profit."
@@ -78,9 +80,11 @@ class BacktestReport:
     sensitivity: tuple[SensitivityRow, ...]
     surrogates: SurrogateResult | None
     causality: CausalityCheck
+    parity: WindowParity
     verdict: str
     verdict_detail: str
     warnings: tuple[str, ...]
+    provenance: Provenance
 
     def partition(self, name: str) -> PartitionReport:
         return next(p for p in self.partitions if p.name == name)
@@ -169,6 +173,13 @@ def render_markdown(report: BacktestReport) -> str:
         f"- removed: {d.rows_removed_invalid} invalid, {d.rows_removed_duplicate} duplicate, "
         f"{d.rows_reordered} out-of-order; gaps over threshold: {d.gaps_over_threshold} "
         f"(longest {d.longest_gap_minutes} min); point size {d.point:g}",
+        f"- spread recorded on {d.bars_with_spread} of {d.bars} bars"
+        + (
+            f"; an assumed {r.config['assumed_spread_points']:g} points stands in for the other "
+            f"{r.provenance.spread_filled_bars}"
+            if r.provenance.spread_filled_bars
+            else ""
+        ),
         "",
         "## Assumptions",
         "",
@@ -275,8 +286,36 @@ def render_markdown(report: BacktestReport) -> str:
         f"- strategy errors: {sm.strategy_errors}",
         f"- causality spot-check: {r.causality.checked - r.causality.mismatches}/{r.causality.checked} decisions identical on truncated data",
         "",
+        "## Live-window parity (does the application decide like this backtest?)",
+        "",
+        r.parity.note,
     ]
+    lines += [f"- {e}" for e in r.parity.examples]
+    lines += ["", *_provenance_lines(r.provenance), ""]
     return "\n".join(lines)
+
+
+def _provenance_lines(p: Provenance) -> list[str]:
+    span = (
+        ""
+        if p.evaluated_first_server_time is None or p.evaluated_last_server_time is None
+        else f" ({p.evaluated_first_server_time} - {p.evaluated_last_server_time})"
+    )
+    lines = [
+        "## Provenance",
+        "",
+        f"- software {p.software_version}; Python {p.python_version}; NumPy {p.numpy_version}; "
+        f"SciPy {p.scipy_version}",
+        f"- data source `{p.source}`"
+        + (f": SHA-256 `{p.source_sha256}` ({p.source_bytes} bytes)" if p.source_sha256 else ""),
+        f"- evaluated: {p.evaluated_bars} bars{span}; candles SHA-256 `{p.candles_sha256}`",
+        f"- settings SHA-256 `{p.settings_sha256}`; configuration SHA-256 `{p.config_sha256}`",
+        f"- **result fingerprint `{p.result_sha256}`**: the same data, settings, configuration and "
+        "seed give the same fingerprint (numbers are compared to nine significant digits). A "
+        "different fingerprint on another machine can come from different library versions "
+        "(recorded above).",
+    ]
+    return lines
 
 
 def timestamp_now() -> str:

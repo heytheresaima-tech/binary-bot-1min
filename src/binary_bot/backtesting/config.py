@@ -53,6 +53,15 @@ class BacktestConfig(_Model):
     surrogate_block: int = Field(default=30, ge=1, le=500)
     causality_checks: int = Field(default=25, ge=0, le=500)
     seed: int = 12345
+    #: Spread (points) assumed on every bar that has no recorded spread. None = no assumption: the live
+    #: spread filter then cannot be applied to those bars and the report says so (audit finding F5).
+    assumed_spread_points: float | None = Field(default=None, gt=0.0, le=500.0)
+    #: How many hypotheses are being tested in total (instruments, settings variants tried, ...). A
+    #: CANDIDATE verdict then needs p < 0.05 / family_size instead of p < 0.05 (Bonferroni).
+    family_size: int = Field(default=1, ge=1, le=100)
+    #: Bars compared per group (bars with a signal, other bars) between the whole-history features of
+    #: the backtest and the live window of the application (audit finding F10). 0 switches it off.
+    parity_checks: int = Field(default=50, ge=0, le=1000)
 
     @model_validator(mode="after")
     def _grid(self) -> BacktestConfig:
