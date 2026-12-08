@@ -292,3 +292,50 @@ def test_close_on_exit_disabled_by_default_leaves_launched_terminal_running(
     mgr.step()
     mgr.shutdown()
     assert mgr.state is S.DISCONNECTED
+
+
+# ---------------------------------------------------------------------------- unreadable terminal
+
+
+def test_a_running_terminal_with_an_unreadable_path_is_never_answered_by_launching_another() -> (
+    None
+):
+    """Starting a second copy next to the user's own terminal is exactly what must not happen."""
+    disc = FakeDiscovery([EXE])  # an installation exists, so the old code would have launched it
+    disc.unreadable = [4242]
+    mgr, api, _, _, _ = build(disc=disc)
+    delay = mgr.step()
+    snap = mgr.snapshot()
+    assert mgr.state is S.ERROR and snap.reason == "terminal_path_unreadable"
+    assert api.init_calls == [], "no terminal may be launched or attached to"
+    assert delay == 15.0  # re-checked soon, so the user's fix is noticed quickly
+    assert "administrator" in snap.detail and "Settings" in snap.detail
+
+
+def test_the_unreadable_terminal_error_clears_when_the_process_goes_away() -> None:
+    disc = FakeDiscovery([EXE])
+    disc.unreadable = [4242]
+    mgr, api, _, _, _ = build(disc=disc)
+    mgr.step()
+    assert mgr.state is S.ERROR
+    disc.unreadable = []  # the user closed it (or restarted it at the same privilege level)
+    disc.running = [(5, EXE)]
+    mgr.step()
+    assert mgr.state is S.CONNECTED and api.init_calls[0][0] == EXE
+
+
+def test_a_readable_running_terminal_is_used_even_if_another_one_is_unreadable() -> None:
+    disc = FakeDiscovery([EXE], running=[(777, EXE)])
+    disc.unreadable = [4242]
+    mgr, *_ = build(disc=disc)
+    mgr.step()
+    assert mgr.state is S.CONNECTED and mgr.snapshot().reused_running_terminal
+
+
+def test_a_manually_configured_path_is_trusted_even_with_an_unreadable_process() -> None:
+    manual = "C:\\Broker\\terminal64.exe"
+    disc = FakeDiscovery([EXE])
+    disc.unreadable = [4242]
+    mgr, api, _, _, _ = build(disc=disc, settings=TerminalSettings(terminal_path=manual))
+    mgr.step()
+    assert mgr.state is S.CONNECTED and api.init_calls[0][0] == manual

@@ -8,7 +8,9 @@ Threads (all daemon threads, count bounded by configuration):
 * ``bb-health``     periodic health report;
 * ``bb-analysis-N`` ``market.worker_threads`` workers that run the analyses.
 
-The GUI thread never calls MT5: it only receives events from the bus.
+The GUI thread never calls MT5: it only receives events from the bus. (That alone does not guarantee a
+responsive window: the MetaTrader5 package very probably holds the GIL during its calls, see
+docs/AUDIT_2026-12-08.md, finding F1.)
 
 Start-up order:   storage and settings (bootstrap) -> engine components -> MT5 supervisor ->
                   symbol resolution -> history load -> scheduler armed.
@@ -73,6 +75,11 @@ STARTUP_STEPS: tuple[str, ...] = (
 )
 _STEP_ENGINE, _STEP_MT5, _STEP_SYMBOLS, _STEP_HISTORY, _STEP_SCHEDULER = 4, 5, 6, 7, 8
 _REBIND_RETRY_S = 10.0
+#: An instrument that could not be bound or could not load its history is tried again after 5 s, then
+#: 10 s, 20 s, 40 s and every 60 s from there: right after a terminal start or after Market Watch gains a
+#: symbol, the symbol list and the history are often still being synchronised.
+_INSTRUMENT_RETRY_INITIAL_S = 5.0
+_INSTRUMENT_RETRY_MAX_S = 60.0
 _STATUS_INTERVAL_S = 1.0
 _HEALTH_INTERVAL_S = 5.0
 _MAX_SUPERVISOR_SLEEP_S = 30.0
@@ -139,6 +146,8 @@ class EngineRuntime:
         self._bound = False
         self._ever_connected = False
         self._next_bind_at = 0.0
+        self._retry_attempts: dict[str, int] = {}
+        self._retry_at: dict[str, float] = {}
         self._state = EngineState.STOPPED
         self._stop = threading.Event()
         self._poke = threading.Event()
@@ -328,6 +337,8 @@ class EngineRuntime:
             self._ever_connected = True
             if not self._bound and time.monotonic() >= self._next_bind_at:
                 self._bind_instruments()
+            elif self._bound:
+                self._retry_unready_instruments()
         elif self._bound and state in (
             ConnectionState.RECONNECTING,
             ConnectionState.ERROR,
@@ -378,6 +389,11 @@ class EngineRuntime:
             return
         self._progress(_STEP_HISTORY, "OK", f"{loaded} instrument(s) loaded")
         self._bound = True
+        self._retry_attempts.clear()
+        self._retry_at.clear()
+        for monitor in self._monitors.values():
+            if not monitor.is_ready():
+                self._schedule_retry(monitor.symbol)
         self._progress(_STEP_SCHEDULER, "OK", "waiting for the next candle boundary")
 
     def _bind_one(self, monitor: InstrumentMonitor, logical: str, broker_symbol: str) -> None:
@@ -391,9 +407,71 @@ class EngineRuntime:
 
     def _unbind(self, reason: str) -> None:
         self._bound = False
+        self._retry_attempts.clear()  # a full re-bind follows the reconnect
+        self._retry_at.clear()
         for monitor in self._monitors.values():
             if monitor.broker_symbol is not None:
                 monitor.suspend(reason)
+
+    # ------------------------------------------------------------------ late binding of instruments
+    def _schedule_retry(self, symbol: str) -> None:
+        attempts = self._retry_attempts.get(symbol, 0)
+        delay = min(_INSTRUMENT_RETRY_MAX_S, _INSTRUMENT_RETRY_INITIAL_S * 2.0**attempts)
+        self._retry_attempts[symbol] = attempts + 1
+        self._retry_at[symbol] = self._clock.monotonic() + delay
+
+    def _retry_unready_instruments(self) -> None:
+        """Give instruments that are not usable yet another chance, without touching the working ones.
+
+        A broker symbol can be missing from the first symbol list, and the history of a symbol that was
+        just added to Market Watch can still be downloading. Neither is permanent, so waiting for a
+        reconnect or a restart (the only other way to bind again) would leave the instrument dead for
+        no reason. Each retry resolves all due instruments with ONE symbol-list request.
+        """
+        now = self._clock.monotonic()
+        due = [
+            m
+            for m in self._monitors.values()
+            if not m.is_ready() and self._retry_at.get(m.symbol, 0.0) <= now
+        ]
+        if not due:
+            return
+        try:
+            resolutions = self._client.resolve_symbols(
+                [m.symbol for m in due], self._settings.market.symbol_overrides
+            )
+        except Exception as exc:
+            _log.info("retrying %s: %s", ", ".join(m.symbol for m in due), exc)
+            for monitor in due:
+                self._schedule_retry(monitor.symbol)
+            return
+        for monitor in due:
+            res = resolutions.get(monitor.symbol)
+            if res is None or not res.ok:
+                monitor.mark_unavailable(
+                    res.message if res else f"{monitor.symbol} could not be resolved."
+                )
+            elif res.ambiguous:
+                monitor.mark_unavailable(
+                    f"{res.message} Several broker symbols match; choose one in Settings."
+                )
+            else:
+                self._bind_one(monitor, res.logical, res.broker_symbol or "")
+                if monitor.broker_symbol is not None:
+                    try:
+                        monitor.load_history()
+                    except Exception as exc:  # already recorded by the monitor
+                        _log.info("history of %s still not available: %s", monitor.symbol, exc)
+            if monitor.is_ready():
+                _log.info(
+                    "%s is now ready (bound on retry %d)",
+                    monitor.symbol,
+                    self._retry_attempts.get(monitor.symbol, 0),
+                )
+                self._retry_attempts.pop(monitor.symbol, None)
+                self._retry_at.pop(monitor.symbol, None)
+            else:
+                self._schedule_retry(monitor.symbol)
 
     # ------------------------------------------------------------------ scheduler thread
     def _run_scheduler(self) -> None:

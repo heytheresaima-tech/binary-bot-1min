@@ -43,12 +43,25 @@ It never places orders and never talks to a broker or trading platform.
   packaging is done by a tested script that writes a standard `sha256sum` checksum file and refuses an
   archive without the executable and the license files.
 
+### Fixed (found by the 2026-12-08 audit, see docs/AUDIT_2026-12-08.md)
+- An instrument whose first history download failed stayed dead until a reconnect; every instrument that is
+  not ready is now retried (5 s, 10 s, 20 s, 40 s, then every 60 s) without touching the working ones.
+- A running terminal whose installation path Windows would not reveal (typically started as administrator)
+  was invisible, so a second terminal could be launched; the application now reports the problem and launches
+  nothing.
+- The documentation claimed `--latency-ms` models entry latency; it only drives the lateness gate (now
+  documented and pinned by a test).
+- `python -m binary_bot` works; a silent weekend no longer writes one INFO log line per symbol per minute.
+
 ### Known limitations
 - **Never run against a real MetaTrader 5 terminal.** All MT5 behaviour was developed against test doubles;
   `tests/mt5_live` holds read-only checks for you to run on Windows (see docs/MT5_INTEGRATION.md).
 - **No real-market backtest has been run**, because no market data was available during development. The
   strategies' rules have not been shown to have any edge. Results, when you produce them, are a proxy for
   MT5 candle prices and not any trading platform's settlement.
+- **The MetaTrader5 package very probably holds the Python GIL during its calls** (its compiled core imports
+  no GIL-release function), so a long call (terminal start, reconnect, first history download) can stall the
+  window. Not yet measured on a real machine; see docs/AUDIT_2026-12-08.md, finding F1.
 - The Signal Quality Score is a ranking aid, not a probability of winning.
 - The executable is not code-signed, so Windows SmartScreen may warn.
 - Developed and tested locally on Python 3.11; CI verifies Python 3.12 on Ubuntu and Windows. Python 3.13

@@ -163,6 +163,7 @@ class InstrumentMonitor:
         self._consecutive_failures = 0
         self._degraded_by_failures = False
         self._last_analysis_target: int | None = None
+        self._last_missed_status: DataQualityStatus | None = None
         self.analyses_run = 0
         self.candles_missed = 0
         self.analyses_dropped = 0
@@ -370,7 +371,12 @@ class InstrumentMonitor:
             cfg=self._settings.filters,
         )
         self._apply_quality(quality)
-        _log.info(
+        # A weekend is ~2900 silent minutes per symbol: say it once when the state begins (INFO) and
+        # keep the repeats out of the default log (DEBUG); the counter above still counts every minute.
+        repeated = quality.status is self._last_missed_status
+        self._last_missed_status = quality.status
+        _log.log(
+            logging.DEBUG if repeated else logging.INFO,
             "%s: no new M1 candle after %s (%s)",
             self._symbol,
             boundary_utc.isoformat(),
@@ -489,6 +495,7 @@ class InstrumentMonitor:
             )
         )
         signal, note = self._store_and_gate(result)
+        self._last_missed_status = None  # the feed delivered a candle: the next gap is news again
         finished_utc = self._clock.now_utc()
         offset = diagnostics.server_offset_seconds
         data_latency_ms = (

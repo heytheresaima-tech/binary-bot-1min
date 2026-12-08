@@ -53,7 +53,15 @@ def build_parser() -> argparse.ArgumentParser:
         "--surrogates", type=int, default=None, help="structure-destroyed control runs (slow)"
     )
     p.add_argument("--seed", type=int, default=None)
-    p.add_argument("--latency-ms", type=int, default=None, help="simulated decision latency")
+    p.add_argument(
+        "--latency-ms",
+        type=int,
+        default=None,
+        help=(
+            "simulated decision latency; it only decides whether the engine's lateness gate (default "
+            "3000 ms) would reject the signal and does NOT move the entry price (see --slippage-points)"
+        ),
+    )
     p.add_argument(
         "--payout", type=float, default=None, help="assumed net payout on a win, e.g. 0.8"
     )

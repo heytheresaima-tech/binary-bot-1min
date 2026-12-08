@@ -15,17 +15,17 @@ runtime libraries `libegl1 libgl1 libxkbcommon0 libdbus-1-3 libfontconfig1 libgl
 
 ## What is tested
 
-On 2026-12-08 there were 886 tests (882 run by default, 4 opt-in; `pytest --collect-only -q` gives the current
+On 2026-12-08 there were 910 tests (906 run by default, 4 opt-in; `pytest --collect-only -q` gives the current
 numbers):
 
 | Area | Tests | What they cover |
 |---|---|---|
-| `tests/unit` | 278 | settings and validation, event bus, clocks and the server-offset estimator, candles, indicators and features (including causality), symbols, data quality, MT5 gateway, connection state machine, discovery logic, logging and redaction, the secret scanner, the package dependency rule, the license inventory, the documentation links, the GitHub Actions workflows (structure, SHA pinning, least privilege, the release gate and the shell logic of its steps), the release packaging script, and the license files |
+| `tests/unit` | 292 | settings and validation, event bus, clocks and the server-offset estimator, candles, indicators and features (including causality), symbols, data quality, MT5 gateway, connection state machine, discovery logic, logging and redaction, the secret scanner, the package dependency rule, the license inventory, the documentation links, the GitHub Actions workflows (structure, SHA pinning, least privilege, the release gate and the shell logic of its steps), the release packaging script, the license files, the MT5-binary inspection tool, and `python -m binary_bot` |
 | `tests/strategies` | 66 | each strategy on constructed scenarios in which the setup does and does not occur, the regime classifier, and properties that must hold for every strategy (determinism, causality, no exceptions on bad input) |
 | `tests/signal_engine` | 58 | every validation layer, scoring, conflict resolution, deduplication, late-signal rejection |
-| `tests/backtesting` | 113 | proxy settlement, simulator, metrics and intervals, partitions, walk-forward, surrogates, CSV import, the command-line tool |
+| `tests/backtesting` | 114 | proxy settlement, simulator, metrics and intervals, partitions, walk-forward, surrogates, CSV import, the command-line tool |
 | `tests/integration` | 18 | SQLite: migrations, uniqueness, retention, repositories, concurrent access |
-| `tests/services` | 103 | the per-instrument monitor, scheduler, worker pool, runtime (reconnects, isolation, health, shutdown, thread bounds) against a scripted MetaTrader 5 double, plus one real-clock end-to-end test |
+| `tests/services` | 112 | the per-instrument monitor, scheduler, worker pool, runtime (reconnects, isolation, health, shutdown, thread bounds) against a scripted MetaTrader 5 double, plus one real-clock end-to-end test |
 | `tests/gui` | 246 | every page and widget driven the way a user does (clicks, typing, keyboard shortcuts, resizing), the event bridge, start-up and shutdown through `main.bootstrap`, the headless self-check, theme contrast |
 | `tests/mt5_live` | 4 | read-only checks for a real terminal; skipped unless `--run-mt5-live`, never run in CI |
 

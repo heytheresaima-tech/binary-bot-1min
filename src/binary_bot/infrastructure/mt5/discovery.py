@@ -43,6 +43,9 @@ class DiscoveryResult:
     candidates: tuple[TerminalCandidate, ...]
     running: tuple[TerminalCandidate, ...]
     manual_error: str | None = None
+    #: terminal64.exe processes that exist but whose location Windows would not tell us (typically a
+    #: terminal started as administrator). They are running, so launching "another" would duplicate them.
+    unreadable_pids: tuple[int, ...] = ()
 
     @property
     def best(self) -> TerminalCandidate | None:
@@ -60,17 +63,27 @@ class RegistryReader(Protocol):
 
 
 class PsutilProcessLister:
-    def terminals(self) -> list[tuple[int, str]]:
+    def scan(self) -> tuple[list[tuple[int, str]], list[int]]:
+        """(readable terminals as (pid, exe path), pids of terminals whose path could not be read)."""
         found: list[tuple[int, str]] = []
+        unreadable: list[int] = []
         for proc in psutil.process_iter(["pid", "name", "exe"]):
             try:
                 name = (proc.info.get("name") or "").lower()
                 exe = proc.info.get("exe") or ""
+                pid = int(proc.info["pid"])
             except (psutil.NoSuchProcess, psutil.AccessDenied):
                 continue
-            if name == TERMINAL_EXE and exe:
-                found.append((int(proc.info["pid"]), str(exe)))
-        return found
+            if name != TERMINAL_EXE:
+                continue
+            if exe:
+                found.append((pid, str(exe)))
+            else:  # psutil reports exe=None when Windows denies access to the process
+                unreadable.append(pid)
+        return found, unreadable
+
+    def terminals(self) -> list[tuple[int, str]]:
+        return self.scan()[0]
 
 
 class WinRegistryReader:
@@ -145,13 +158,20 @@ class TerminalDiscovery:
         self._registry = registry or WinRegistryReader()
 
     # ------------------------------------------------------------------ public
-    def running_terminals(self) -> list[TerminalCandidate]:
+    def _scan_processes(self) -> tuple[list[tuple[int, str]], list[int]]:
+        """Running terminals with a known path, and those without (one pass over the process list)."""
         try:
-            procs = self._processes.terminals()
+            scan = getattr(self._processes, "scan", None)
+            if callable(scan):
+                found, unreadable = scan()
+                return list(found), list(unreadable)
+            return list(self._processes.terminals()), []
         except Exception:
             _log.warning("could not enumerate running processes", exc_info=True)
-            return []
-        return [TerminalCandidate(exe, "running", pid) for pid, exe in procs]
+            return [], []
+
+    def running_terminals(self) -> list[TerminalCandidate]:
+        return [TerminalCandidate(exe, "running", pid) for pid, exe in self._scan_processes()[0]]
 
     def discover(self, manual_path: str | None = None) -> DiscoveryResult:
         """Gather candidates; the first is the recommended one. Never launches anything."""
@@ -174,7 +194,8 @@ class TerminalDiscovery:
             if manual:
                 add(manual)
 
-        running = self.running_terminals()
+        found, unreadable = self._scan_processes()
+        running = [TerminalCandidate(exe, "running", pid) for pid, exe in found]
         for cand in running:
             add(cand)
         for directory in self._registry_dirs():
@@ -196,7 +217,7 @@ class TerminalDiscovery:
         )
         running_keys = {_norm(c.path) for c in running}
         running_final = tuple(c for c in ordered if _norm(c.path) in running_keys)
-        return DiscoveryResult(tuple(ordered), running_final, manual_error)
+        return DiscoveryResult(tuple(ordered), running_final, manual_error, tuple(unreadable))
 
     # ----------------------------------------------------------------- helpers
     @staticmethod

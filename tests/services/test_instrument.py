@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+import logging
 import threading
 from dataclasses import dataclass, field
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 
 import numpy as np
 import pytest
@@ -543,6 +544,55 @@ def test_a_minute_without_ticks_is_reported_with_the_market_state(db: Database) 
     snap = rig.monitor.snapshot()
     assert snap.analysis_state == InstrumentPhase.DATA_BLOCKED and rig.monitor.candles_missed == 1
     assert snap.data_status in (DataQualityStatus.STALE, DataQualityStatus.FEED_INTERRUPTED)
+
+
+def _missed_candle_lines(caplog: pytest.LogCaptureFixture, level: int) -> list[str]:
+    return [
+        r.getMessage()
+        for r in caplog.records
+        if r.levelno == level and "no new M1 candle" in r.getMessage()
+    ]
+
+
+def test_a_repeated_missed_candle_is_logged_once_per_state_not_every_minute(
+    db: Database, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A weekend is ~2900 silent minutes per symbol: one INFO line when the state begins, DEBUG after."""
+    rig = make_rig(db)
+    with caplog.at_level(logging.DEBUG, logger="binary_bot.instrument"):
+        for _ in range(5):
+            rig.feed.clock.advance(60)
+            rig.monitor.note_missed_candle(rig.feed.boundary_utc)
+    assert len(_missed_candle_lines(caplog, logging.INFO)) == 1
+    assert len(_missed_candle_lines(caplog, logging.DEBUG)) == 4
+    assert rig.monitor.candles_missed == 5  # the counter still counts every minute
+
+
+def test_a_changed_market_state_is_logged_again(
+    db: Database, caplog: pytest.LogCaptureFixture
+) -> None:
+    rig = make_rig(db)  # Monday: a silent minute is a stalled feed
+    saturday = datetime(2027, 1, 23, 12, 0, tzinfo=UTC)
+    with caplog.at_level(logging.DEBUG, logger="binary_bot.instrument"):
+        rig.feed.clock.advance(60)
+        rig.monitor.note_missed_candle(rig.feed.boundary_utc)
+        rig.feed.clock.set(saturday)  # the same silence, but now it is the weekend
+        rig.monitor.note_missed_candle(rig.feed.boundary_utc)
+    lines = _missed_candle_lines(caplog, logging.INFO)
+    assert len(lines) == 2 and "MARKET_CLOSED" in lines[1] and "MARKET_CLOSED" not in lines[0]
+
+
+def test_after_a_good_candle_the_next_gap_is_logged_again(
+    db: Database, caplog: pytest.LogCaptureFixture
+) -> None:
+    rig = make_rig(db, settings=permissive_settings(), runner=stub_runner(make_idle(TC)))
+    with caplog.at_level(logging.DEBUG, logger="binary_bot.instrument"):
+        rig.feed.clock.advance(60)
+        rig.monitor.note_missed_candle(rig.feed.boundary_utc)
+        rig.analyse()  # the feed is back: a normal analysis
+        rig.feed.clock.advance(60)
+        rig.monitor.note_missed_candle(rig.feed.boundary_utc)
+    assert len(_missed_candle_lines(caplog, logging.INFO)) == 2
 
 
 def test_ticks_going_silent_show_up_on_the_card_between_analyses(db: Database) -> None:

@@ -5,6 +5,7 @@ import sys
 import time
 from pathlib import Path
 
+import psutil
 import pytest
 
 from binary_bot.infrastructure.mt5.discovery import (
@@ -23,6 +24,17 @@ class Procs:
         if self.boom:
             raise RuntimeError("access denied")
         return self.found
+
+
+class ProcsWithUnreadable(Procs):
+    """A lister that also reports terminal64.exe processes whose path it could not read."""
+
+    def __init__(self, found: list[tuple[int, str]], unreadable: list[int]) -> None:
+        super().__init__(found)
+        self.unreadable = unreadable
+
+    def scan(self) -> tuple[list[tuple[int, str]], list[int]]:
+        return self.found, self.unreadable
 
 
 class Reg:
@@ -168,3 +180,47 @@ def test_the_real_registry_reader_finds_a_metatrader_uninstall_entry() -> None:
         assert location in WinRegistryReader().install_locations()
     finally:
         winreg.DeleteKey(winreg.HKEY_CURRENT_USER, key)
+
+
+# ---------------------------------------------------------------------------- unreadable processes
+
+
+class _FakeProcess:
+    """What psutil.process_iter yields; `exe` is None when psutil raised AccessDenied for it."""
+
+    def __init__(self, pid: int, name: str, exe: str | None) -> None:
+        self.info = {"pid": pid, "name": name, "exe": exe}
+
+
+def _patch_processes(monkeypatch: pytest.MonkeyPatch, procs: list[_FakeProcess]) -> None:
+    monkeypatch.setattr(psutil, "process_iter", lambda attrs=None: iter(procs))
+
+
+def test_the_process_lister_separates_readable_from_unreadable_terminals(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _patch_processes(
+        monkeypatch,
+        [
+            _FakeProcess(11, "terminal64.exe", r"C:\MT5\terminal64.exe"),
+            _FakeProcess(22, "TERMINAL64.EXE", None),  # path unreadable (e.g. elevated process)
+            _FakeProcess(33, "terminal64.exe", ""),
+            _FakeProcess(44, "chrome.exe", None),  # not a terminal: never reported
+        ],
+    )
+    lister = PsutilProcessLister()
+    readable, unreadable = lister.scan()
+    assert readable == [(11, r"C:\MT5\terminal64.exe")]
+    assert unreadable == [22, 33]
+    assert lister.terminals() == readable  # the old interface is unchanged
+
+
+def test_discovery_reports_a_running_terminal_it_cannot_locate(tmp_path: Path) -> None:
+    result = disc(tmp_path, ProcsWithUnreadable([], [4242])).discover()
+    assert result.unreadable_pids == (4242,)
+    assert result.running == () and result.candidates == ()  # nothing is claimed about its path
+
+
+def test_a_lister_without_scan_simply_reports_no_unreadable_terminals(tmp_path: Path) -> None:
+    result = disc(tmp_path, Procs([(7, r"C:\MT5\terminal64.exe")])).discover()
+    assert result.unreadable_pids == () and [c.running_pid for c in result.running] == [7]
