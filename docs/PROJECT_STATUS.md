@@ -22,9 +22,12 @@ terminal, no real-market backtest exists, and the license is undecided.
 
 ## Phases (the plan of the master prompt, section 29)
 
-All work is on branch `arena/8115cb79-binary-bot-1min` (base `main` at `0d4d940`). The repository has only
+All work is on branch `arena/8115cb79-binary-bot-1min` (base `main` at `0d4d940`), delivered in
+[pull request #1](https://github.com/heytheresaima-tech/binary-bot-1min/pull/1). The repository has only
 the default branch `main` and no branch protection, so the branch/PR flow stands in for the
-main/develop/feature layout; merging is done through a pull request.
+main/develop/feature layout; merging is done through that pull request. The GitHub connector was
+unavailable in the authoring environment, so every GitHub operation used the `git` and `gh` command-line
+tools.
 
 | Phase | Content | Commit | Tests collected (cumulative) | CI |
 |---|---|---|---|---|
