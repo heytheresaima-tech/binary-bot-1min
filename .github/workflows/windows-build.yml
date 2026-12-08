@@ -1,0 +1,111 @@
+name: Windows build
+
+# Builds the one-folder PyInstaller application on a Windows runner, starts the BUILT executable with
+# --self-check, and uploads the zip with its SHA-256 checksum. The release workflow reuses this one.
+# A green build proves that the executable starts, shows its window and stops cleanly. It does NOT prove
+# that it works against a real MetaTrader 5 terminal: none is installed on the runner.
+
+on:
+  push:
+    branches: ["**"]
+    tags-ignore: ["v*"]
+    paths:
+      - "src/**"
+      - "packaging/**"
+      - "scripts/make_icon.py"
+      - "scripts/license_inventory.py"
+      - "pyproject.toml"
+      - "requirements/lock-windows-py312.txt"
+      - "LICENSE"
+      - "THIRD_PARTY_NOTICES.md"
+      - ".github/workflows/windows-build.yml"
+  workflow_call:
+    outputs:
+      version:
+        description: "Application version that was built"
+        value: ${{ jobs.build.outputs.version }}
+  workflow_dispatch:
+
+concurrency:
+  group: build-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  PYTHONUTF8: "1"
+
+jobs:
+  build:
+    name: Build and self-check (Windows x64, Python 3.12)
+    runs-on: windows-latest
+    timeout-minutes: 45
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements/lock-windows-py312.txt
+      - name: Install pinned dependencies (hash-verified)
+        shell: bash
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install --require-hashes -r requirements/lock-windows-py312.txt
+          python -m pip install --no-deps -e .
+      - name: Application version
+        id: version
+        shell: bash
+        run: echo "version=$(python -c 'import binary_bot; print(binary_bot.__version__)')" >> "$GITHUB_OUTPUT"
+      - name: Executable icon (drawn by the application's own icon code)
+        shell: bash
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: python scripts/make_icon.py assets/binary_bot.ico
+      - name: License inventory of the shipped dependencies
+        run: python scripts/license_inventory.py THIRD_PARTY_LICENSES.txt
+      - name: Build (PyInstaller, one-folder)
+        run: pyinstaller packaging/binary_bot.spec --noconfirm --clean
+      - name: Add the license files to the bundle
+        shell: pwsh
+        run: |
+          Copy-Item LICENSE, THIRD_PARTY_LICENSES.txt, THIRD_PARTY_NOTICES.md -Destination dist/BinaryBot1Min/
+      - name: Self-check the BUILT executable
+        shell: pwsh
+        run: |
+          $exe = Join-Path $PWD "dist/BinaryBot1Min/BinaryBot1Min.exe"
+          $report = Join-Path $PWD "self-check.json"
+          $process = Start-Process -FilePath $exe -ArgumentList @("--self-check", "--self-check-output", $report) -Wait -PassThru
+          Write-Host "exit code: $($process.ExitCode)"
+          if (-not (Test-Path $report)) { throw "the built executable wrote no self-check report" }
+          Get-Content $report | Write-Host
+          if ($process.ExitCode -ne 0) { throw "self-check failed (exit code $($process.ExitCode))" }
+          $result = Get-Content $report -Raw | ConvertFrom-Json
+          # also as an annotation, so the report can be read without downloading the artifact
+          Write-Host "::notice title=Self-check report::$(($result | ConvertTo-Json -Compress -Depth 6))"
+          if (-not $result.ok) { throw "self-check reported ok = false" }
+          if ($result.checks.mt5_package -ne "importable") { throw "the MetaTrader5 package is not importable in the build: $($result.checks.mt5_package)" }
+      - name: Zip and checksum
+        shell: pwsh
+        run: |
+          $name = "BinaryBot1Min-${{ steps.version.outputs.version }}-win64"
+          Compress-Archive -Path "dist/BinaryBot1Min" -DestinationPath "$name.zip"
+          $hash = (Get-FileHash "$name.zip" -Algorithm SHA256).Hash.ToLower()
+          "$hash  $name.zip" | Out-File -Encoding ascii "$name.zip.sha256"
+          Get-Content "$name.zip.sha256" | Write-Host
+          Get-ChildItem "$name.zip" | ForEach-Object { Write-Host ("{0}: {1:N1} MB" -f $_.Name, ($_.Length / 1MB)) }
+      - name: Upload the build
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-build
+          path: |
+            BinaryBot1Min-*-win64.zip
+            BinaryBot1Min-*-win64.zip.sha256
+            self-check.json
+          if-no-files-found: error
+          retention-days: 30
