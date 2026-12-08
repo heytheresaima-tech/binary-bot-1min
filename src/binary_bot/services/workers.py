@@ -112,6 +112,10 @@ class RollingStats:
         with self._lock:
             return len(self._values)
 
+    def maximum(self) -> float | None:
+        with self._lock:
+            return max(self._values) if self._values else None
+
     def percentile(self, q: float) -> float | None:
         with self._lock:
             if not self._values:

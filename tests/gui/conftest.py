@@ -100,6 +100,7 @@ def make_window(
             clock=clock,
             version="9.9.9",
             startup_warnings=list(warnings or []),
+            application_info={"version": "9.9.9", "frozen": False},
         )
         bridge = EventBridge(bus)
         background = BackgroundRunner()

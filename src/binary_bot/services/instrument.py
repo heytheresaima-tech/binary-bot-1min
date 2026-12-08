@@ -49,6 +49,7 @@ from binary_bot.core.models import (
     SymbolSpec,
     TickSnapshot,
 )
+from binary_bot.diagnostics.report import InstrumentDiagnostics
 from binary_bot.infrastructure.database.database import Database
 from binary_bot.infrastructure.database.repositories import SignalRepository, persist_analysis
 from binary_bot.infrastructure.mt5.market_data import MarketDataClient, MarketSnapshot
@@ -164,6 +165,10 @@ class InstrumentMonitor:
         self._degraded_by_failures = False
         self._last_analysis_target: int | None = None
         self._last_missed_status: DataQualityStatus | None = None
+        self._last_timing: AnalysisTiming | None = None
+        self._max_scheduler_delay_ms: float | None = (
+            None  # the slowest detection of a new candle so far
+        )
         self.analyses_run = 0
         self.candles_missed = 0
         self.analyses_dropped = 0
@@ -248,6 +253,40 @@ class InstrumentMonitor:
 
     def publish_status(self) -> None:
         self._bus.publish(InstrumentStatusUpdated(snapshot=self.snapshot()))
+
+    def diagnostics(self) -> InstrumentDiagnostics:
+        """Plain numbers for the diagnostics report (nothing is invented for an unbound instrument)."""
+        snap = self.snapshot()
+        with self._state_lock:
+            spec, tick = self._spec, self._tick
+            forming = self._known_forming_open
+            timing = self._last_timing
+            worst_delay = self._max_scheduler_delay_ms
+        return InstrumentDiagnostics(
+            symbol=self._symbol,
+            broker_symbol=snap.broker_symbol,
+            phase=snap.analysis_state,
+            health=snap.health.value,
+            health_detail=snap.health_detail,
+            data_status=snap.data_status.value,
+            data_status_detail=snap.data_status_detail,
+            stored_candles=len(self._store),
+            last_closed_open_server=snap.last_closed_candle_server,
+            forming_open_server=forming,
+            tick_age_s=snap.tick_age_seconds,
+            bid=None if tick is None else tick.bid,
+            ask=None if tick is None else tick.ask,
+            digits=None if spec is None else spec.digits,
+            point=None if spec is None else spec.point,
+            analyses_run=self.analyses_run,
+            candles_missed=self.candles_missed,
+            analyses_dropped=self.analyses_dropped,
+            last_signal=snap.last_signal,
+            scheduler_delay_ms=None if timing is None else timing.scheduler_delay_ms,
+            scheduler_delay_max_ms=worst_delay,
+            processing_ms=None if timing is None else timing.processing_ms,
+            data_latency_ms=None if timing is None else timing.data_latency_ms,
+        )
 
     # ------------------------------------------------------------------ lifecycle
     def bind(self, spec: SymbolSpec) -> None:
@@ -581,6 +620,10 @@ class InstrumentMonitor:
         blocked = not result.evaluations
         self._apply_quality(quality)
         with self._state_lock:
+            self._last_timing = timing
+            delay = timing.scheduler_delay_ms
+            if self._max_scheduler_delay_ms is None or delay > self._max_scheduler_delay_ms:
+                self._max_scheduler_delay_ms = delay
             self.analyses_run += 1
             self._regime_label = result.regime_label
             self._last_analysis_target = target_open

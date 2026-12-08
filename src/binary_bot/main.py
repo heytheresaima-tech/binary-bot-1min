@@ -21,11 +21,13 @@ import importlib
 import json
 import logging
 import os
+import platform as platform_info
 import sys
 import tempfile
 import time
 from collections.abc import Callable, MutableMapping, Sequence
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -44,6 +46,7 @@ from binary_bot.core.enums import ConnectionState, EngineState
 from binary_bot.core.events import ErrorOccurred, StartupProgress
 from binary_bot.core.exceptions import DatabaseError
 from binary_bot.diagnostics.redact import redact_path
+from binary_bot.diagnostics.report import build_report, write_report
 from binary_bot.infrastructure.database.database import Database
 from binary_bot.infrastructure.database.migrations import apply_migrations
 from binary_bot.infrastructure.logging.logger import (
@@ -74,6 +77,10 @@ SELF_CHECK_PLATFORMS = ("offscreen", "native")
 #: The Qt platform name that proves the real plugin loaded, per operating system.
 EXPECTED_NATIVE_PLATFORM = {"win32": "windows", "darwin": "cocoa"}
 QT_PLUGIN_FOLDERS = ("platforms", "styles", "imageformats", "iconengines")
+DIAGNOSE_DEFAULT_SECONDS = 150.0  # covers two candle boundaries
+DIAGNOSE_MIN_SECONDS, DIAGNOSE_MAX_SECONDS = 5.0, 3600.0
+#: A connection that stays in ERROR (no terminal, unreadable path, ...) for this long will not fix itself.
+DIAGNOSE_ERROR_GRACE_SECONDS = 20.0
 _FIRST_STEPS = (
     "Loading settings",
     "Starting logging",
@@ -133,6 +140,33 @@ def build_parser() -> argparse.ArgumentParser:
         "--self-check-output",
         type=Path,
         help="also write the self-check report (JSON) to this file",
+    )
+    parser.add_argument(
+        "--diagnose",
+        action="store_true",
+        help=(
+            "observe MetaTrader 5 with the real engine for a while, without any window, and write a "
+            "shareable diagnostics report (JSON and text). Attach-only: it never launches a terminal"
+        ),
+    )
+    parser.add_argument(
+        "--diagnose-duration",
+        type=float,
+        default=DIAGNOSE_DEFAULT_SECONDS,
+        metavar="SECONDS",
+        help=f"how long to observe (default {DIAGNOSE_DEFAULT_SECONDS:g}, enough for two candle boundaries)",
+    )
+    parser.add_argument(
+        "--diagnose-output",
+        type=Path,
+        metavar="FILE",
+        help="where to write the JSON report (the text report goes next to it); default: the reports "
+        "folder of the data directory",
+    )
+    parser.add_argument(
+        "--diagnose-allow-launch",
+        action="store_true",
+        help="let --diagnose start a terminal if none is running (by default it only attaches)",
     )
     parser.add_argument(
         "--self-check-platform",
@@ -218,6 +252,7 @@ def bootstrap(
             clock=clock,
             version=__version__,
             startup_warnings=list(loaded.warnings),
+            application_info=_application_info(),
         )
         window = MainWindow(ctx, bridge, runner)
         window.show()
@@ -475,12 +510,135 @@ def run_self_check(
     return exit_code
 
 
+def _application_info() -> dict[str, object]:
+    layout = install_layout(
+        executable=Path(sys.executable),
+        frozen=bool(getattr(sys, "frozen", False)),
+        data_dir=resolve_data_dir(),
+        cwd=Path.cwd(),
+    )
+    return {
+        "version": __version__,
+        "python": platform_info.python_version(),
+        "platform": platform_info.platform(),
+        "machine": platform_info.machine(),
+        **layout,
+    }
+
+
+def run_diagnose(
+    options: Options,
+    *,
+    duration_s: float = DIAGNOSE_DEFAULT_SECONDS,
+    output: Path | None = None,
+    allow_launch: bool = False,
+    api: Mt5Api | None = None,
+    discovery: TerminalDiscovery | None = None,
+    clock: Clock | None = None,
+    sleep: Callable[[float], None] = time.sleep,
+    monotonic: Callable[[], float] = time.monotonic,
+    error_grace_s: float = DIAGNOSE_ERROR_GRACE_SECONDS,
+) -> int:
+    """Observe MetaTrader 5 with the real engine for a while (no window) and write a shareable report.
+
+    Safe by construction: it only attaches (auto-launch is forced off unless ``allow_launch``), it never
+    closes a terminal, it reads the user's settings without touching the file, and the engine's database
+    lives in a scratch folder that is deleted again. Exit codes: 0 no check failed, 1 at least one check
+    FAILED (the report says which), 2 the report could not be written.
+    """
+    from binary_bot.services.runtime import EngineRuntime
+
+    paths = AppPaths(resolve_data_dir(options.data_dir))
+    loaded = SettingsStore(paths.config_file).load_readonly()
+    settings = loaded.settings
+    terminal = settings.terminal.model_copy(
+        update={"auto_launch": allow_launch, "close_terminal_on_exit": False}
+    )
+    settings = settings.model_copy(update={"terminal": terminal})
+    notes = [
+        "launching a terminal was allowed (--diagnose-allow-launch)"
+        if allow_launch
+        else "attach-only: auto-launch was switched off for this run, so no terminal was started",
+        "the user's settings were read without changing the file",
+        *loaded.warnings,
+    ]
+    scratch = tempfile.TemporaryDirectory(prefix="binary-bot-diagnose-", ignore_cleanup_errors=True)
+    db = Database(Path(scratch.name) / "diagnose.sqlite3")
+    runtime: EngineRuntime | None = None
+    started = monotonic()
+    try:
+        apply_migrations(db)
+        runtime = EngineRuntime(
+            settings,
+            db,
+            EventBus(),
+            clock or SystemClock(),
+            api or RealMt5Api(),
+            discovery=discovery,
+        )
+        runtime.start()
+        error_since: float | None = None
+        try:
+            while (elapsed := monotonic() - started) < duration_s:
+                connection = runtime.connection()
+                if connection.state is ConnectionState.ERROR:
+                    error_since = monotonic() if error_since is None else error_since
+                    if monotonic() - error_since >= error_grace_s:
+                        notes.append(
+                            f"stopped early after {elapsed:.0f} s: the connection is in ERROR "
+                            f"({connection.reason}) and needs your action"
+                        )
+                        break
+                else:
+                    error_since = None
+                sleep(0.25)
+        except KeyboardInterrupt:
+            notes.append(f"interrupted by the user after {monotonic() - started:.0f} s")
+        report = build_report(
+            runtime.diagnostics_inputs(
+                mode="headless diagnose run", duration_s=monotonic() - started
+            ),
+            datetime.now(UTC),
+            application=_application_info(),
+            notes=notes,
+        )
+    finally:
+        if runtime is not None:
+            runtime.stop(timeout_s=15.0)
+        db.close()
+        scratch.cleanup()
+    stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
+    target = output or paths.reports_dir / f"diagnostics-{stamp}.json"
+    try:
+        json_file, text_file = write_report(report, target)
+    except OSError as exc:
+        print(f"error: cannot write the report to {target}: {exc}", file=sys.stderr)
+        return EXIT_USAGE
+    if sys.stdout is not None:
+        print(report.to_text())
+        print(f"report files: {json_file} and {text_file}")
+    return EXIT_FAILED if report.verdict["failed"] else EXIT_OK
+
+
 def main(argv: Sequence[str] | None = None) -> int:
-    args = build_parser().parse_args(argv)
+    parser = build_parser()
+    args = parser.parse_args(argv)
     if args.version:
         print(f"{APP_NAME} {__version__}")
         return EXIT_OK
     options = Options(data_dir=args.data_dir)
+    if args.diagnose:
+        if not DIAGNOSE_MIN_SECONDS <= args.diagnose_duration <= DIAGNOSE_MAX_SECONDS:
+            parser.error(
+                f"--diagnose-duration must be between {DIAGNOSE_MIN_SECONDS:g} and "
+                f"{DIAGNOSE_MAX_SECONDS:g} seconds"
+            )
+        return run_diagnose(
+            options,
+            duration_s=args.diagnose_duration,
+            output=args.diagnose_output,
+            allow_launch=args.diagnose_allow_launch,
+        )
     if args.self_check:
         return run_self_check(options, args.self_check_output, platform=args.self_check_platform)
     return run_gui(options)

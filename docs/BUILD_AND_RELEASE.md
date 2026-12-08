@@ -52,23 +52,34 @@ folder, which the check demands), the working folder, and how long start-up and 
 Windows user name replaced by `<user>`, so a report can be shared. A successful self-check is **not** a
 real-terminal validation: it proves the program starts and stops cleanly, nothing more.
 
+### The diagnostics run
+
+`BinaryBot1Min.exe --diagnose` (see [MT5_INTEGRATION.md](MT5_INTEGRATION.md), "The diagnostics report") observes
+MetaTrader 5 for a while without a window and writes a JSON and a text report; it is how an owner shows how the
+data path behaves on their PC. The Windows build runs it on the **built** executable on a runner that has no
+terminal, where the correct outcome is exit code 1 and a report that says plainly "No MetaTrader 5 terminal
+found", names the failed terminal check, was produced by the frozen executable, keeps its data outside the
+installation folder and contains no account name. That proves the diagnostics path works in the frozen build and
+fails clearly; it proves nothing about a terminal.
+
 ### What the build verifies before it zips anything
 
 `windows-build.yml` runs, in this order, on the unpacked one-folder build: `scripts/verify_bundle.py` (the
 executable, the Python runtime, Qt's core libraries, the `platforms` plugins `qwindows.dll` and
 `qoffscreen.dll`, the MetaTrader5 extension, NumPy and SciPy compiled modules and the license files must all be
-present; it records an inventory and a SHA-256 manifest of every file), the offscreen self-check and the
-native self-check, each started from an **empty working folder** that must still be empty afterwards, and
-finally a comparison with the manifest: **the bundle must be byte-identical after the program ran** (it never
-writes into its own installation folder). Only then is the archive made. The inventory and both self-check
-reports are kept as artifacts of the run.
+present; it records an inventory and a SHA-256 manifest of every file); then three runs of the built
+executable, each started from an **empty working folder** that must still be empty afterwards: the offscreen
+self-check, the native self-check and the diagnostics run; and finally a comparison with the manifest: **the
+bundle must be byte-identical after the program ran** (it never writes into its own installation folder). Only
+then is the archive made. The inventory, both self-check reports and the diagnostics report (JSON and text) are
+kept as artifacts of the run.
 
 ## Workflows (`.github/workflows`)
 
 | Workflow | Trigger | What it does |
 |---|---|---|
 | `ci.yml` | every push and pull request | lint, format, strict types, secret scan (Ubuntu); the full test suite with coverage gate (Ubuntu and Windows, Python 3.12); dependency audit |
-| `windows-build.yml` | pushes that touch the source, packaging, locks, license files or the workflow; also called by `release.yml` | builds the one-folder app on `windows-latest`, **starts the built executable with `--self-check`**, zips it with `scripts/package_release.py`, re-checks the SHA-256 file with `sha256sum --check`, uploads `windows-build` (zip, checksum, `self-check.json`) |
+| `windows-build.yml` | pushes that touch the source, packaging, locks, license files or the workflow; also called by `release.yml` | builds the one-folder app on `windows-latest`, **starts the built executable with `--self-check` and `--diagnose`**, zips it with `scripts/package_release.py`, re-checks the SHA-256 file with `sha256sum --check`, uploads `windows-build` (zip, checksum, `self-check.json`, `diagnose-report.json` and `.txt`) |
 | `release.yml` | a pushed tag `vX.Y.Z` or `vX.Y.Z-rc.N` (publishes), or "Run workflow" (rehearsal, publishes nothing) | checks the tag against `pyproject.toml` and `CHANGELOG.md`, runs `ci.yml` and `windows-build.yml` on that commit, extracts the release notes from the changelog and, only for a pushed tag and only if everything passed, publishes the GitHub Release with the zip, checksum and self-check report (a tag with a suffix is a **pre-release**) |
 
 All actions are pinned to commit SHAs and each job requests the minimum permissions (`contents: read`;
@@ -104,7 +115,8 @@ has been tagged. (A rehearsal of this workflow, up to the publishing step, passe
 The current state is documented in [PROJECT_STATUS.md](PROJECT_STATUS.md): the owner has put the release on
 hold until the checks below have been done on their own machine.
 
-1. On Windows with a logged-in MetaTrader 5 terminal run `pytest tests/mt5_live --run-mt5-live -s`, and run a
+1. Work through [WINDOWS_VALIDATION.md](WINDOWS_VALIDATION.md) on a Windows PC with a logged-in MetaTrader 5
+   terminal (it includes `pytest tests/mt5_live --run-mt5-live -s` and `BinaryBot1Min.exe --diagnose`), and run a
    backtest on real M1 data (`binary-bot-backtest --csv ... --surrogates 20 --out reports --store`). Read the
    results honestly ([ROADMAP.md](ROADMAP.md)).
 2. Make sure `main` is green (CI and the Windows build) and that `CHANGELOG.md` has a section

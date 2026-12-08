@@ -55,8 +55,15 @@ What is verified, and what is not, is stated plainly in [docs/PROJECT_STATUS.md]
 5. Wait for the header to show **MT5 connected** and **Clock verified**. Nothing is published before the
    server clock is verified.
 
-Your data lives in `%LOCALAPPDATA%\BinaryBot1Min` (`config.json`, `binary_bot.sqlite3`, `logs`). More in
-[docs/MT5_INTEGRATION.md](docs/MT5_INTEGRATION.md) and [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md).
+Your data lives in `%LOCALAPPDATA%\BinaryBot1Min` (`config.json`, `binary_bot.sqlite3`, `logs`, `reports`). More
+in [docs/MT5_INTEGRATION.md](docs/MT5_INTEGRATION.md) and [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md).
+
+**If something does not work, or before you rely on it:** open *Diagnostics* and press *Export diagnostics
+report...* (or run `BinaryBot1Min.exe --diagnose`). The report states what the terminal, the clock and the
+candles looked like, how fast the program reacted and whether the window ever froze, and it is safe to share:
+it holds no login, password or account data. The step-by-step checklist for trying the program on your own
+Windows PC and terminal is [docs/WINDOWS_VALIDATION.md](docs/WINDOWS_VALIDATION.md); nobody has run it on a
+real terminal yet.
 
 ## Reading the screen
 
@@ -87,21 +94,22 @@ python -m pytest -q --cov            # tests (the GUI tests run headless)
 ruff check . && ruff format --check . && mypy
 python -m binary_bot.main            # run the application
 python -m binary_bot.main --self-check
+python -m binary_bot.main --diagnose     # attach-only report (needs a running terminal)
 ```
 
 | Path | Content |
 |---|---|
-| `src/binary_bot/` | the application: `core`, `configuration`, `market`, `strategies`, `signal_engine`, `backtesting`, `infrastructure`, `services`, `gui`, `application`, `main.py` |
+| `src/binary_bot/` | the application: `core`, `configuration`, `market`, `strategies`, `signal_engine`, `backtesting`, `infrastructure`, `diagnostics`, `services`, `gui`, `application`, `main.py` |
 | `tests/` | unit, strategy, signal-engine, backtesting, integration, service, GUI and opt-in live-terminal tests; `fixtures/` holds test-only doubles |
 | `packaging/`, `scripts/` | the PyInstaller spec, helper scripts (dependency locking, secret scan, icon, license inventory, release packaging) |
-| `docs/` | architecture, strategies, signal engine, MT5 integration, backtesting, testing, build and release, troubleshooting, ADRs, roadmap, project status |
+| `docs/` | architecture, strategies, signal engine, MT5 integration, backtesting, testing, build and release, troubleshooting, the Windows validation checklist, the audit, ADRs, roadmap, project status |
 | `.github/workflows/` | CI, Windows build, release |
 
 Documentation: [Architecture](docs/ARCHITECTURE.md) · [Strategies](docs/STRATEGIES.md) ·
 [Signal engine](docs/SIGNAL_ENGINE.md) · [MT5 integration](docs/MT5_INTEGRATION.md) ·
 [Backtesting](docs/BACKTESTING.md) · [Testing](docs/TESTING.md) ·
 [Build and release](docs/BUILD_AND_RELEASE.md) · [Troubleshooting](docs/TROUBLESHOOTING.md) ·
-[Audit](docs/AUDIT_2026-12-08.md) · [Decisions](docs/adr/README.md) · [Roadmap](docs/ROADMAP.md) · [Project status](docs/PROJECT_STATUS.md) ·
+[Windows validation checklist](docs/WINDOWS_VALIDATION.md) · [Audit](docs/AUDIT_2026-12-08.md) · [Decisions](docs/adr/README.md) · [Roadmap](docs/ROADMAP.md) · [Project status](docs/PROJECT_STATUS.md) ·
 [Changelog](CHANGELOG.md) · [License](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md)
 
 ## License

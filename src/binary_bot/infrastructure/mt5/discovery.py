@@ -1,7 +1,8 @@
 """Locate a MetaTrader 5 terminal without launching anything.
 
 Sources, in order of preference:
-  1. manual path override from Settings (validated, never silently replaced);
+  1. manual path override from Settings (validated; if it does not exist the error is reported in the
+     result and another terminal is used instead, which is only logged - audit finding F18);
   2. a terminal that is already running (reused - this is what prevents duplicate instances);
   3. the Windows registry (uninstall entries of MetaQuotes and broker-branded installers);
   4. MetaQuotes data folders (%APPDATA%\\MetaQuotes\\Terminal\\<hash>\\origin.txt records the install dir);

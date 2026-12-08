@@ -35,6 +35,7 @@ from binary_bot.main import (
     EXIT_ALREADY_RUNNING,
     EXIT_FAILED,
     EXIT_OK,
+    EXIT_USAGE,
     Application,
     Options,
     StartupError,
@@ -49,6 +50,7 @@ from fixtures.live_feed import ScriptedFeed
 
 pytestmark = pytest.mark.gui
 
+EXIT_USAGE_ERROR = EXIT_USAGE
 TIMEOUT = 20_000  # long on purpose: a wait returns as soon as its condition holds
 
 
@@ -825,3 +827,78 @@ def test_the_install_layout_check_handles_case_and_separators() -> None:
         entry.is_within(Path("/opt/application"), Path("/opt/app")) is False
     )  # a sibling, not a child
     assert entry.is_within(Path("/opt/app"), Path("/opt/app")) is True
+
+
+# ------------------------------------------------------------------------------------ --diagnose
+
+
+def test_the_parser_knows_the_diagnose_flags_and_their_defaults() -> None:
+    plain = build_parser().parse_args([])
+    assert plain.diagnose is False and plain.diagnose_allow_launch is False
+    assert (
+        plain.diagnose_duration == entry.DIAGNOSE_DEFAULT_SECONDS and plain.diagnose_output is None
+    )
+    args = build_parser().parse_args(
+        [
+            "--diagnose",
+            "--diagnose-duration",
+            "30",
+            "--diagnose-output",
+            "r.json",
+            "--diagnose-allow-launch",
+        ]
+    )
+    assert args.diagnose and args.diagnose_duration == 30.0 and args.diagnose_allow_launch
+    assert str(args.diagnose_output) == "r.json"
+
+
+def test_main_dispatches_diagnose_with_its_options(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: list[dict[str, Any]] = []
+
+    def fake(options: Options, **kwargs: Any) -> int:
+        seen.append({"data_dir": options.data_dir, **kwargs})
+        return 5
+
+    monkeypatch.setattr(entry, "run_diagnose", fake)
+    code = entry.main(
+        [
+            "--diagnose",
+            "--data-dir",
+            "D:/x",
+            "--diagnose-duration",
+            "45",
+            "--diagnose-output",
+            "o.json",
+        ]
+    )
+    assert code == 5
+    assert seen == [
+        {
+            "data_dir": Path("D:/x"),
+            "duration_s": 45.0,
+            "output": Path("o.json"),
+            "allow_launch": False,
+        }
+    ]
+
+
+def test_main_passes_allow_launch_through_to_the_diagnose_run(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    seen: list[bool] = []
+    monkeypatch.setattr(
+        entry, "run_diagnose", lambda options, **kwargs: seen.append(kwargs["allow_launch"]) or 0
+    )
+    entry.main(["--diagnose", "--diagnose-allow-launch"])
+    entry.main(["--diagnose"])
+    assert seen == [True, False]
+
+
+@pytest.mark.parametrize("seconds", ["0", "4.9", "3601", "-10"])
+def test_a_diagnose_duration_outside_the_allowed_range_is_a_usage_error(
+    seconds: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    with pytest.raises(SystemExit) as refused:
+        entry.main(["--diagnose", "--diagnose-duration", seconds])
+    assert refused.value.code == EXIT_USAGE_ERROR
+    assert "--diagnose-duration must be between" in capsys.readouterr().err

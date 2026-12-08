@@ -121,6 +121,32 @@ jobs:
           if (-not $result.ok) { throw "native self-check reported ok = false" }
           if ($result.checks.qt_platform -ne "windows") { throw "Qt loaded the '$($result.checks.qt_platform)' platform, not 'windows'" }
           if (@(Get-ChildItem -Force $clean).Count -ne 0) { throw "the executable left files in its working folder" }
+      - name: Diagnostics run in the BUILT executable - a missing terminal must give a clear report
+        shell: pwsh
+        run: |
+          # No MetaTrader 5 terminal exists on the runner: exit code 1 (a check FAILED) is the EXPECTED result,
+          # and the report must say so plainly, in both files, without the runner's account name in it.
+          $exe = Join-Path $PWD "dist/BinaryBot1Min/BinaryBot1Min.exe"
+          $report = Join-Path $PWD "diagnose-report.json"
+          $clean = Join-Path $env:RUNNER_TEMP "clean-cwd-diagnose"
+          New-Item -ItemType Directory -Force -Path $clean | Out-Null
+          $process = Start-Process -FilePath $exe -ArgumentList @("--diagnose", "--diagnose-duration", "8", "--diagnose-output", $report) -WorkingDirectory $clean -Wait -PassThru
+          Write-Host "exit code: $($process.ExitCode)"
+          if ($process.ExitCode -ne 1) { throw "expected exit code 1 (a failed check: no terminal), got $($process.ExitCode)" }
+          $text = [System.IO.Path]::ChangeExtension($report, ".txt")
+          if (-not (Test-Path $report) -or -not (Test-Path $text)) { throw "the diagnostics run wrote no report files" }
+          Get-Content $text | Write-Host
+          $result = Get-Content $report -Raw | ConvertFrom-Json
+          if ($result.connection.state -ne "ERROR") { throw "expected the connection state ERROR, got $($result.connection.state)" }
+          if ($result.connection.detail -notmatch "No MetaTrader 5 terminal found") { throw "the report does not say that no terminal was found: $($result.connection.detail)" }
+          $terminal = $result.checks | Where-Object { $_.name -eq "Terminal connected to its trade server" }
+          if ($terminal.status -ne "FAIL") { throw "the terminal check should FAIL without a terminal" }
+          if ($result.application.frozen -ne $true) { throw "the report was not produced by the frozen executable" }
+          if (-not $result.application.data_dir_outside_install_dir) { throw "the data folder would be inside the installation folder" }
+          foreach ($file in @($report, $text)) {
+            if ((Get-Content $file -Raw) -match [regex]::Escape($env:USERNAME)) { throw "the account name '$env:USERNAME' leaked into $file" }
+          }
+          if (@(Get-ChildItem -Force $clean).Count -ne 0) { throw "the executable left files in its working folder" }
       - name: The bundle was not changed by running it
         shell: bash
         run: python scripts/verify_bundle.py dist/BinaryBot1Min --compare bundle-before.json
@@ -140,5 +166,7 @@ jobs:
             self-check.json
             self-check-native.json
             bundle-inventory.json
+            diagnose-report.json
+            diagnose-report.txt
           if-no-files-found: error
           retention-days: 30

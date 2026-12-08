@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import threading
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -37,10 +37,12 @@ from binary_bot.core.models import (
     StrategyCandidate,
     StrategyStateView,
 )
+from binary_bot.diagnostics.report import DiagnosticsInputs
 from binary_bot.infrastructure.database.database import Database
 from binary_bot.infrastructure.mt5.connection import ConnectionSnapshot
 from binary_bot.market.candles import CandleArrays
 from fixtures.clocks import ManualClock
+from fixtures.diagnostics_inputs import make_inputs
 
 SYMBOLS = ("EURUSD", "GBPUSD", "USDJPY", "USDCHF", "AUDUSD")
 NOW = datetime(2026, 12, 7, 10, 0, 0, tzinfo=UTC)
@@ -202,6 +204,8 @@ class StubEngine:
     retries: int = 0
     stop_raises: bool = False
     stop_threads: list[int] = field(default_factory=list)
+    report_requests: list[tuple[str, int]] = field(default_factory=list)  # (mode, thread)
+    report_raises: bool = False
 
     def start(self) -> None:
         self.started += 1
@@ -229,6 +233,14 @@ class StubEngine:
 
     def candles(self, symbol: str) -> CandleArrays:
         return CandleArrays.empty()
+
+    def diagnostics_inputs(
+        self, *, mode: str, duration_s: float | None = None
+    ) -> DiagnosticsInputs:
+        self.report_requests.append((mode, threading.get_ident()))
+        if self.report_raises:
+            raise RuntimeError("the engine could not be read")
+        return replace(make_inputs(), mode=mode, duration_s=duration_s)
 
 
 @dataclass

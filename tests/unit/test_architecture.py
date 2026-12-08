@@ -38,18 +38,21 @@ ALLOWED: dict[str, set[str]] = {
         "application",
         "configuration",
         "core",
+        "diagnostics",
         "infrastructure",
         "market",
         "signal_engine",
         "strategies",
     },
     # The GUI reaches the engine only through the LiveEngine protocol (gui/app_context.py), never
-    # through ``services``; it reads stored data through the repositories.
+    # through ``services``; it reads stored data through the repositories. It may build and write the
+    # exportable diagnostics report (a pure function of the plain data the engine hands over).
     "gui": {
         "application",
         "backtesting",
         "configuration",
         "core",
+        "diagnostics",
         "infrastructure",
         "market",
         "signal_engine",

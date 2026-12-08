@@ -30,13 +30,14 @@ from binary_bot.core.events import (
     SignalOutcomeResolved,
 )
 from binary_bot.core.models import Signal as SignalModel
+from binary_bot.diagnostics.report import DiagnosticReport, build_report
 from binary_bot.gui import formatting as fmt
 from binary_bot.gui.app_context import AppContext
 from binary_bot.gui.background import BackgroundRunner
 from binary_bot.gui.bridge import EventBridge
 from binary_bot.gui.pages.analytics import AnalyticsPage
 from binary_bot.gui.pages.dashboard import DashboardPage
-from binary_bot.gui.pages.diagnostics import DiagnosticsPage
+from binary_bot.gui.pages.diagnostics import DiagnosticsPage, ReportExport
 from binary_bot.gui.pages.history import HistoryPage, fetch_rows
 from binary_bot.gui.pages.live_analysis import LiveAnalysisPage
 from binary_bot.gui.pages.settings import SettingsPage
@@ -98,7 +99,7 @@ class MainWindow(QMainWindow):
         self.analytics = AnalyticsPage(
             ctx.db, runner, symbols, lambda: self.ctx.settings.settlement, ctx.clock
         )
-        self.diagnostics = DiagnosticsPage(ctx.db, runner, symbols)
+        self.diagnostics = DiagnosticsPage(ctx.db, runner, symbols, export=self._report_export())
         self.settings_page = SettingsPage(ctx.settings_store, ctx.settings)
         self.pages: dict[str, QWidget] = {
             "dashboard": self.dashboard,
@@ -138,6 +139,20 @@ class MainWindow(QMainWindow):
         self._tick()
 
     # ------------------------------------------------------------------ construction
+    def _report_export(self) -> ReportExport:
+        """What the Diagnostics page needs to export a report: built from the live engine on demand."""
+        ctx = self.ctx
+
+        def build() -> DiagnosticReport:
+            return build_report(
+                ctx.engine.diagnostics_inputs(mode="interactive window"),
+                ctx.clock.now_utc(),
+                application=ctx.application_info,
+                notes=["exported from the Diagnostics page of the running window"],
+            )
+
+        return ReportExport(build=build, folder=ctx.paths.reports_dir, now=ctx.clock.now_utc)
+
     def _build_sidebar(self) -> QFrame:
         frame = QFrame()
         frame.setObjectName("sidebar")

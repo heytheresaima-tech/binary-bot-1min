@@ -115,6 +115,7 @@ BUILD_VERIFICATION = (
     "Verify the bundle contents (Qt plugins, MetaTrader5, NumPy, SciPy, licenses)",
     "Self-check the BUILT executable",
     "Native self-check - the real Windows Qt platform plugin (qwindows.dll)",
+    "Diagnostics run in the BUILT executable - a missing terminal must give a clear report",
     "The bundle was not changed by running it",
     "Zip, checksum and check the archive",
 )
@@ -152,6 +153,25 @@ def test_the_native_self_check_demands_the_real_windows_platform_plugin() -> Non
     assert '"--self-check-platform", "native"' in script
     assert '$result.checks.qt_platform -ne "windows"' in script
     assert "self-check-native.json" in script
+
+
+def test_the_built_executable_must_report_a_missing_terminal_clearly_and_without_the_account_name() -> (
+    None
+):
+    script = str(step_named(load("windows-build"), "build", "Diagnostics run in the BUILT")["run"])
+    assert '"--diagnose"' in script and "-WorkingDirectory $clean" in script
+    assert (
+        "$process.ExitCode -ne 1" in script
+    )  # a failed check (no terminal) is the expected result
+    assert 'notmatch "No MetaTrader 5 terminal found"' in script
+    assert '$terminal.status -ne "FAIL"' in script
+    assert "foreach ($file in @($report, $text))" in script  # both files are checked
+    assert "$env:USERNAME" in script and "leaked into" in script
+    assert "$result.application.frozen" in script
+    for artifact in ("diagnose-report.json", "diagnose-report.txt"):
+        assert artifact in str(
+            step_named(load("windows-build"), "build", "Upload the build")["with"]["path"]
+        )
 
 
 def test_the_frozen_self_check_must_run_in_the_frozen_executable_with_data_outside_it() -> None:

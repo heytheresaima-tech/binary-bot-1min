@@ -43,8 +43,11 @@ from binary_bot.core.events import (
     HealthReport,
     HealthReportUpdated,
     InstrumentSnapshot,
+    SignalPublished,
     StartupProgress,
 )
+from binary_bot.diagnostics.report import DiagnosticsInputs, Percentiles, TimingSummary
+from binary_bot.diagnostics.stall import StallMonitor
 from binary_bot.infrastructure.database.database import Database
 from binary_bot.infrastructure.database.repositories import (
     ConnectionEventRepository,
@@ -142,6 +145,7 @@ class EngineRuntime:
         self._clock = clock
         self._lifecycle = threading.Lock()
         self._started = False
+        self._started_at: float | None = None  # time.monotonic() of start()
         self._stopping = False
         self._bound = False
         self._ever_connected = False
@@ -154,11 +158,18 @@ class EngineRuntime:
         self._threads: dict[str, threading.Thread] = {}
         self._unsubscribe: list[Callable[[], None]] = []
         self._stats = RollingStats()
+        self._delay_stats = RollingStats()
+        self._latency_stats = RollingStats()
+        self._publication_stats = RollingStats()
+        self._analyses = 0
+        self._signals_published = 0
         self._process = psutil.Process()
         self._process.cpu_percent(interval=None)  # prime the counter
         self.guard = PublishGuard()
 
         self._gateway = Mt5Gateway(api)
+        # Heartbeat that measures how long ALL Python threads were frozen and names the MT5 call running then.
+        self._stalls = StallMonitor(correlate=self._gateway.calls_overlapping)
         self.server_clock = ServerClock(clock)
         self._client = MarketDataClient(self._gateway, clock)
         self._manager = Mt5ConnectionManager(
@@ -209,6 +220,7 @@ class EngineRuntime:
             return
         self._unsubscribe = [
             self._bus.subscribe(AnalysisCompleted, self._on_analysis),
+            self._bus.subscribe(SignalPublished, self._on_signal),
             self._bus.subscribe(ErrorOccurred, self._on_error),
         ]
 
@@ -258,11 +270,13 @@ class EngineRuntime:
             if self._started:
                 return
             self._started = True
+            self._started_at = time.monotonic()
             self._stopping = False
             self._stop.clear()
             self._poke.clear()
         self._progress(_STEP_ENGINE, "OK", f"{len(self._monitors)} instrument(s) prepared")
         self._attach_handlers()
+        self._stalls.start()
         self._set_state(EngineState.STARTING, "starting")
         self._progress(_STEP_MT5, "RUNNING", "searching for the MetaTrader 5 terminal")
         for name, target in (
@@ -293,6 +307,7 @@ class EngineRuntime:
             self._manager.shutdown()
         except Exception:
             _log.warning("MT5 shutdown raised", exc_info=True)
+        self._stalls.stop()
         for unsubscribe in self._unsubscribe:
             unsubscribe()
         self._unsubscribe = []
@@ -555,9 +570,69 @@ class EngineRuntime:
             messages=tuple(messages),
         )
 
+    # ------------------------------------------------------------------ diagnostics
+    @staticmethod
+    def _percentiles(stats: RollingStats) -> Percentiles:
+        return Percentiles(len(stats), stats.percentile(50), stats.percentile(95), stats.maximum())
+
+    def diagnostics_inputs(
+        self, *, mode: str, duration_s: float | None = None
+    ) -> DiagnosticsInputs:
+        """Everything the exportable diagnostics report is built from (plain data, no secrets).
+
+        ``duration_s`` is how long the evidence covers; by default the time since the engine started.
+        """
+        settings = self._settings
+        if duration_s is None and self._started_at is not None:
+            duration_s = time.monotonic() - self._started_at
+        return DiagnosticsInputs(
+            mode=mode,
+            duration_s=duration_s,
+            connection=self._manager.snapshot(),
+            clock=self.server_clock.diagnostics(),
+            instruments=tuple(m.diagnostics() for m in self._monitors.values()),
+            candles={symbol: m.candles() for symbol, m in self._monitors.items()},
+            gateway=self._gateway.stats(),
+            timing=TimingSummary(
+                analyses=self._analyses,
+                published_signals=self._signals_published,
+                processing_ms=self._percentiles(self._stats),
+                scheduler_delay_ms=self._percentiles(self._delay_stats),
+                data_latency_ms=self._percentiles(self._latency_stats),
+                publication_latency_ms=self._percentiles(self._publication_stats),
+            ),
+            # The whole run, not the last minute: a freeze at start-up must not age out of the evidence.
+            stalls=self._stalls.summary(window_s=None),
+            health=self.health_report(),
+            connection_events=tuple(self._connection_events.recent(30)),
+            operational_events=tuple(self._operational_events.recent(50)),
+            settings={
+                "instruments": list(settings.market.instruments),
+                "history_bars": settings.market.history_bars,
+                "min_history_bars": settings.filters.min_history_bars,
+                "tick_limit_s": settings.filters.max_tick_age_seconds,
+                "boundary_limit_s": settings.filters.max_publication_latency_ms / 1000.0,
+                "auto_launch": settings.terminal.auto_launch,
+                "terminal_path_configured": settings.terminal.terminal_path is not None,
+                "close_terminal_on_exit": settings.terminal.close_terminal_on_exit,
+                "connect_timeout_s": settings.terminal.connect_timeout_seconds,
+                "symbol_overrides_for": sorted(settings.market.symbol_overrides),
+                "worker_threads": settings.market.worker_threads,
+            },
+        )
+
     # ------------------------------------------------------------------ event handlers
     def _on_analysis(self, event: AnalysisCompleted) -> None:
         self._stats.add(event.timing.processing_ms)
+        self._delay_stats.add(event.timing.scheduler_delay_ms)
+        if event.timing.data_latency_ms is not None:
+            self._latency_stats.add(event.timing.data_latency_ms)
+        self._analyses += 1
+
+    def _on_signal(self, event: SignalPublished) -> None:
+        self._signals_published += 1
+        if event.signal.publication_latency_ms is not None:
+            self._publication_stats.add(event.signal.publication_latency_ms)
 
     def _on_error(self, event: ErrorOccurred) -> None:
         try:

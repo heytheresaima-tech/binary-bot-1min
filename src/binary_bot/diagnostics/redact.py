@@ -20,6 +20,12 @@ USER_PLACEHOLDER = "<user>"
 HOST_PLACEHOLDER = "<host>"
 #: A name shorter than this is never used as a search term: replacing "al" would mangle the report.
 MIN_NAME_LENGTH = 3
+#: Ordinary words that are sometimes also an account name. Replacing them everywhere would turn "the user's
+#: settings" into "the <user>'s settings"; profile PATHS are still cleaned whatever the name is.
+COMMON_WORDS = frozenset(
+    {"user", "users", "admin", "administrator", "owner", "guest", "default", "test", "demo", "home",
+     "root", "public", "pc", "desktop", "laptop", "computer", "windows", "local"}
+)  # fmt: skip
 # C:\Users\<name>\..., C:/Users/<name>/..., /Users/<name>/... (macOS), /home/<name>/... (Linux)
 _PROFILE = re.compile(r"(?P<head>(?:[A-Za-z]:)?[\\/](?:Users|home)[\\/])(?P<name>[^\\/]+)", re.I)
 
@@ -45,7 +51,7 @@ def _default_hostnames() -> tuple[str, ...]:
 
 def _replace_words(text: str, names: Iterable[str], placeholder: str) -> str:
     for name in sorted({n.strip() for n in names}, key=len, reverse=True):
-        if len(name) < MIN_NAME_LENGTH:
+        if len(name) < MIN_NAME_LENGTH or name.lower() in COMMON_WORDS:
             continue
         pattern = rf"(?<![A-Za-z0-9]){re.escape(name)}(?![A-Za-z0-9])"
         text = re.sub(pattern, placeholder, text, flags=re.IGNORECASE)

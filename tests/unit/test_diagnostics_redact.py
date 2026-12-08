@@ -59,3 +59,15 @@ def test_the_default_names_come_from_the_environment(monkeypatch: pytest.MonkeyP
     monkeypatch.setenv("COMPUTERNAME", "ZOLTAN-DESKTOP")
     cleaned = redact_text(r"E:\backup\Zoltan\x on ZOLTAN-DESKTOP")
     assert "Zoltan" not in cleaned and "ZOLTAN-DESKTOP" not in cleaned
+
+
+def test_an_account_named_like_an_ordinary_word_does_not_mangle_the_prose() -> None:
+    """The sandbox account is literally called "user". Words in our own sentences must survive; the path
+    segment, where the name really identifies someone, is still cleaned."""
+    text = r"the user's settings were read from C:\Users\user\AppData\Local\x"
+    cleaned = redact_text(text, usernames=("user", "admin"), hostnames=("DESKTOP", "pc"))
+    assert cleaned == r"the user's settings were read from C:\Users\<user>\AppData\Local\x"
+
+
+def test_other_names_are_still_replaced_everywhere() -> None:
+    assert redact_text("Alice logged in", usernames=("Alice",), hostnames=()) == "<user> logged in"

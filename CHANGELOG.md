@@ -64,6 +64,18 @@ It never places orders and never talks to a broker or trading platform.
   convention, tick freshness, synchronisation, boundary timing, terminal reuse and a two-boundary engine run.
   Its rules are unit-tested pure functions and the suite was rehearsed against a simulated terminal with
   seven injected faults. A guard limits the application to read-only MetaTrader5 functions.
+- **Operational diagnostics:** `BinaryBot1Min.exe --diagnose` (no window, attach-only, 150 s by default) and
+  Diagnostics, *Export diagnostics report...* write a JSON and a text report: connection and terminal build, the
+  measured server clock, per pair the broker symbol, candle times (raw server epoch and UTC), freshness, spread
+  and forming-candle lag, the delay distributions (new candle noticed, analysis time, signal release), the
+  slowest call of every MetaTrader 5 function, the longest time all Python threads were frozen since the
+  engine started (when it began and the call that was running then), the slowest new-candle detection of every
+  pair, recent events and a verdict. No login, password or account data; the Windows user and
+  computer names are replaced. The Windows build runs it on the built executable (no terminal: it must fail
+  clearly). `main.py --diagnose` exit codes: 0 no check failed, 1 a check failed, 2 usage or write error.
+- **`docs/WINDOWS_VALIDATION.md`:** the owner's step-by-step checklist for a real Windows PC and terminal
+  (download and checksum, native self-check, discovery, terminal reuse, five symbols, freshness and time
+  convention, candle synchronisation, no-terminal message, reconnection, responsiveness, shutdown, a full day).
 
 ### Known limitations
 - **Never run against a real MetaTrader 5 terminal.** All MT5 behaviour was developed against test doubles;
@@ -73,7 +85,8 @@ It never places orders and never talks to a broker or trading platform.
   MT5 candle prices and not any trading platform's settlement.
 - **The MetaTrader5 package very probably holds the Python GIL during its calls** (its compiled core imports
   no GIL-release function), so a long call (terminal start, reconnect, first history download) can stall the
-  window. Not yet measured on a real machine; see docs/AUDIT_2026-12-08.md, finding F1.
+  window. Not yet measured on a real machine (`--diagnose` and the Diagnostics export now measure it); see
+  docs/AUDIT_2026-12-08.md, finding F1.
 - The Signal Quality Score is a ranking aid, not a probability of winning.
 - The executable is not code-signed, so Windows SmartScreen may warn.
 - Developed and tested locally on Python 3.11; CI verifies Python 3.12 on Ubuntu and Windows. Python 3.13

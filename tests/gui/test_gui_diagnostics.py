@@ -2,10 +2,15 @@
 
 from __future__ import annotations
 
+import json
 import sqlite3
+import threading
+from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 
 import pytest
+from PySide6.QtWidgets import QFileDialog, QLabel
 from pytestqt.qtbot import QtBot
 
 from binary_bot.core.enums import (
@@ -16,15 +21,18 @@ from binary_bot.core.enums import (
     HealthStatus,
     StrategyId,
 )
+from binary_bot.diagnostics.report import DiagnosticReport, build_report
 from binary_bot.gui.background import BackgroundRunner
-from binary_bot.gui.pages.diagnostics import DiagnosticsPage, cell_text
+from binary_bot.gui.pages.diagnostics import DiagnosticsPage, ReportExport, cell_text
 from binary_bot.infrastructure.database.database import Database
 from binary_bot.infrastructure.database.repositories import (
     CandidateRepository,
     ConnectionEventRepository,
     OperationalEventRepository,
 )
+from fixtures.diagnostics_inputs import make_inputs
 from fixtures.gui_support import (
+    NOW,
     SYMBOLS,
     make_analysis,
     make_clock_diag,
@@ -39,8 +47,20 @@ pytestmark = pytest.mark.gui
 TIMEOUT = 20_000  # long on purpose: a wait returns as soon as its condition holds
 
 
-def make_page(qtbot: QtBot, db: Database, runner: BackgroundRunner) -> DiagnosticsPage:
-    page = DiagnosticsPage(db, runner, list(SYMBOLS))
+def sample_export(folder: Path) -> ReportExport:
+    """TEST DOUBLE of the main window's export hook: a report built from the sample inputs."""
+    return ReportExport(
+        build=lambda: build_report(make_inputs(), NOW), folder=folder, now=lambda: NOW
+    )
+
+
+def make_page(
+    qtbot: QtBot,
+    db: Database,
+    runner: BackgroundRunner,
+    export: ReportExport | None = None,
+) -> DiagnosticsPage:
+    page = DiagnosticsPage(db, runner, list(SYMBOLS), export=export or sample_export(Path(".")))
     qtbot.addWidget(page)
     page.resize(1200, 900)
     return page
@@ -276,8 +296,198 @@ class _BrokenDb:
 
 
 def test_unreadable_events_are_reported_not_hidden(qtbot: QtBot, runner: BackgroundRunner) -> None:
-    page = DiagnosticsPage(_BrokenDb(), runner, list(SYMBOLS))  # type: ignore[arg-type]
+    page = DiagnosticsPage(
+        _BrokenDb(),  # type: ignore[arg-type]
+        runner,
+        list(SYMBOLS),
+        export=sample_export(Path(".")),
+    )
     qtbot.addWidget(page)
     load(qtbot, page)
     assert page.funnel_label.text().startswith("Could not read the stored events: ")
     assert "database is locked" in page.funnel_label.text()
+
+
+# ------------------------------------------------------------------------------ export
+
+
+def choose_file(monkeypatch: pytest.MonkeyPatch, answer: Path | None) -> list[str]:
+    """Stands in for the native save dialog; records the file name it was offered."""
+    offered: list[str] = []
+
+    def fake_dialog(_parent: object, _title: str, suggested: str, _filter: str) -> tuple[str, str]:
+        offered.append(suggested)
+        return (str(answer) if answer else "", "")
+
+    monkeypatch.setattr(QFileDialog, "getSaveFileName", staticmethod(fake_dialog))
+    return offered
+
+
+def test_exporting_writes_the_report_where_the_user_chose(
+    qtbot: QtBot,
+    gui_db: Database,
+    runner: BackgroundRunner,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    page = make_page(qtbot, gui_db, runner, sample_export(tmp_path / "reports"))
+    target = tmp_path / "elsewhere" / "mine.json"
+    offered = choose_file(monkeypatch, target)
+    with qtbot.waitSignal(page.export_finished, timeout=TIMEOUT) as finished:
+        page.export_button.click()
+    # the dialog opens in the reports folder with a time-stamped name
+    assert offered == [str(tmp_path / "reports" / "diagnostics-20261207T100000Z.json")]
+    assert finished.args == [str(target)]
+    data = json.loads(target.read_text(encoding="utf-8"))
+    assert data["mode"] == "headless diagnose run" and len(data["symbols"]) == 5
+    assert target.with_suffix(".txt").read_text(encoding="utf-8").startswith("Binary Bot 1 Min")
+    # the user is told what happened, and can export again
+    assert page.export_pill.text() == "Saved" and page.export_pill.tone == "ok"
+    assert page.export_pill.isVisibleTo(page) and page.export_status.isVisibleTo(page)
+    assert (
+        str(target) in page.export_status.full_text()
+        and "mine.txt" in page.export_status.full_text()
+    )
+    assert page.export_button.isEnabled()
+
+
+def test_an_exported_report_holds_no_user_name_or_account_data(
+    qtbot: QtBot,
+    gui_db: Database,
+    runner: BackgroundRunner,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The sample terminal lives under C:\\Users\\Alice; what reaches the disk must not say so."""
+    page = make_page(qtbot, gui_db, runner, sample_export(tmp_path))
+    target = tmp_path / "r.json"
+    choose_file(monkeypatch, target)
+    with qtbot.waitSignal(page.export_finished, timeout=TIMEOUT):
+        page.export_button.click()
+    written = target.read_text(encoding="utf-8") + target.with_suffix(".txt").read_text(
+        encoding="utf-8"
+    )
+    assert "Alice" not in written and "<user>" in written
+    for forbidden in ("password", "login", "balance", "equity"):
+        assert forbidden not in written.lower()
+
+
+def test_cancelling_the_save_dialog_exports_nothing(
+    qtbot: QtBot,
+    gui_db: Database,
+    runner: BackgroundRunner,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    built: list[int] = []
+
+    def build() -> DiagnosticReport:
+        built.append(1)
+        return build_report(make_inputs(), NOW)
+
+    folder = tmp_path / "reports"
+    page = make_page(qtbot, gui_db, runner, ReportExport(build, folder, lambda: NOW))
+    choose_file(monkeypatch, None)
+    with qtbot.assertNotEmitted(page.export_finished), qtbot.assertNotEmitted(page.export_failed):
+        page.export_button.click()
+        qtbot.wait(150)
+    assert built == [] and not folder.exists()
+    assert not page.export_status.isVisibleTo(page) and page.export_button.isEnabled()
+
+
+def test_the_report_is_built_off_the_window_thread_and_the_button_waits(
+    qtbot: QtBot, gui_db: Database, runner: BackgroundRunner, tmp_path: Path
+) -> None:
+    """Building reads the engine and the database: it must never run on, or freeze, the window."""
+    started, release = threading.Event(), threading.Event()
+    threads: list[int] = []
+
+    def slow_build() -> DiagnosticReport:
+        threads.append(threading.get_ident())
+        started.set()
+        assert release.wait(timeout=20)
+        return build_report(make_inputs(), NOW)
+
+    page = make_page(qtbot, gui_db, runner, ReportExport(slow_build, tmp_path, lambda: NOW))
+    page.show()
+    page.export_report(tmp_path / "a.json")
+    assert started.wait(timeout=20)
+    # still building: the window answers, the button is off, a second request is ignored
+    assert not page.export_button.isEnabled()
+    assert page.export_status.full_text().startswith("Building the report")
+    assert page.export_status.isVisibleTo(page) and not page.export_pill.isVisibleTo(page)
+    page.export_report(tmp_path / "b.json")
+    with qtbot.waitSignal(page.export_finished, timeout=TIMEOUT):
+        release.set()
+    assert threads and threads[0] != threading.get_ident() and len(threads) == 1
+    assert (tmp_path / "a.json").is_file() and not (tmp_path / "b.json").exists()
+    assert page.export_button.isEnabled()
+    # and the next export works again
+    release.set()
+    with qtbot.waitSignal(page.export_finished, timeout=TIMEOUT):
+        page.export_report(tmp_path / "c.json")
+    assert (tmp_path / "c.json").is_file()
+
+
+def test_a_place_that_cannot_be_written_is_reported_not_swallowed(
+    qtbot: QtBot, gui_db: Database, runner: BackgroundRunner, tmp_path: Path
+) -> None:
+    blocker = tmp_path / "plain file"
+    blocker.write_text("x")
+    page = make_page(qtbot, gui_db, runner, sample_export(tmp_path))
+    with qtbot.waitSignal(page.export_failed, timeout=TIMEOUT) as failed:
+        page.export_report(blocker / "r.json")  # a file cannot contain a folder
+    assert failed.args and failed.args[0]
+    assert page.export_pill.text() == "Not saved" and page.export_pill.tone == "bad"
+    assert page.export_pill.isVisibleTo(page) and page.export_status.isVisibleTo(page)
+    assert "could not be written" in page.export_status.full_text()
+    assert failed.args[0] in page.export_status.full_text()
+    assert page.export_button.isEnabled()  # the user can pick another place
+
+
+def test_a_report_that_cannot_be_built_is_reported_not_swallowed(
+    qtbot: QtBot, gui_db: Database, runner: BackgroundRunner, tmp_path: Path
+) -> None:
+    def broken() -> DiagnosticReport:
+        raise RuntimeError("the engine could not be read")
+
+    page = make_page(qtbot, gui_db, runner, ReportExport(broken, tmp_path, lambda: NOW))
+    with qtbot.waitSignal(page.export_failed, timeout=TIMEOUT) as failed:
+        page.export_report(tmp_path / "r.json")
+    assert failed.args == ["the engine could not be read"]
+    assert page.export_pill.tone == "bad" and not (tmp_path / "r.json").exists()
+
+
+def test_the_page_tells_the_user_what_a_report_contains_and_what_it_never_does(
+    qtbot: QtBot, gui_db: Database, runner: BackgroundRunner
+) -> None:
+    page = make_page(qtbot, gui_db, runner)
+    text = " ".join(w.text() for w in page.findChildren(QLabel) if "Export a report" in w.text())
+    assert "never contains your login, password, balance" in text
+    assert "user name is removed" in text and "broker's company" in text
+    assert page.export_button.toolTip().startswith("Export a report")
+
+
+def test_the_main_window_exports_a_report_of_the_live_engine(
+    qtbot: QtBot,
+    make_window: Callable[..., Any],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """End to end through the real window: the stand-in engine is asked, off the window thread."""
+    window, env, _bridge = make_window()
+    window.show_page("diagnostics")
+    target = tmp_path / "from-window.json"
+    offered = choose_file(monkeypatch, target)
+    with qtbot.waitSignal(window.diagnostics.export_finished, timeout=TIMEOUT):
+        window.diagnostics.export_button.click()
+    # asked once, for the open window, and not on the window's own thread
+    assert [mode for mode, _ in env.engine.report_requests] == ["interactive window"]
+    assert env.engine.report_requests[0][1] != threading.get_ident()
+    # suggested next to the other data of this installation, named by the application's clock
+    assert offered == [str(env.paths.reports_dir / "diagnostics-20261207T100000Z.json")]
+    data = json.loads(target.read_text(encoding="utf-8"))
+    assert data["mode"] == "interactive window"
+    assert data["application"] == {"version": "9.9.9", "frozen": False}  # what the context carries
+    assert data["generated_at_utc"].startswith("2026-12-07T10:00:00")
+    assert any("Diagnostics page" in note for note in data["notes"])

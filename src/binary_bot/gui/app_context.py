@@ -15,6 +15,7 @@ from binary_bot.configuration.settings import AppPaths, AppSettings, SettingsSto
 from binary_bot.core.clock import Clock, ClockDiagnostics
 from binary_bot.core.enums import EngineState
 from binary_bot.core.events import HealthReport, InstrumentSnapshot
+from binary_bot.diagnostics.report import DiagnosticsInputs
 from binary_bot.infrastructure.database.database import Database
 from binary_bot.infrastructure.mt5.connection import ConnectionSnapshot
 from binary_bot.market.candles import CandleArrays
@@ -42,6 +43,10 @@ class LiveEngine(Protocol):
 
     def candles(self, symbol: str) -> CandleArrays: ...
 
+    def diagnostics_inputs(
+        self, *, mode: str, duration_s: float | None = None
+    ) -> DiagnosticsInputs: ...
+
 
 @dataclass(slots=True)
 class AppContext:
@@ -54,3 +59,5 @@ class AppContext:
     clock: Clock
     version: str
     startup_warnings: list[str] = field(default_factory=list)
+    #: version, Python, platform and install layout, as shown in an exported diagnostics report
+    application_info: Mapping[str, object] = field(default_factory=dict)

@@ -1,13 +1,16 @@
-"""Diagnostics: connection, server clock, scheduler/analysis timing, resources and recent events."""
+"""Diagnostics: connection, server clock, scheduler/analysis timing, resources, recent events, export."""
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from datetime import datetime
+from pathlib import Path
 from typing import Any
 
 from PySide6.QtCore import Signal
 from PySide6.QtWidgets import (
+    QFileDialog,
     QGridLayout,
     QHeaderView,
     QPushButton,
@@ -21,6 +24,7 @@ from PySide6.QtWidgets import (
 from binary_bot.core.clock import ClockDiagnostics
 from binary_bot.core.enums import ConnectionState
 from binary_bot.core.events import AnalysisCompleted, HealthReport, InstrumentSnapshot
+from binary_bot.diagnostics.report import DiagnosticReport, write_report
 from binary_bot.gui import formatting as fmt
 from binary_bot.gui.background import BackgroundRunner
 from binary_bot.gui.widgets.common import (
@@ -40,6 +44,15 @@ from binary_bot.infrastructure.database.repositories import (
     OperationalEventRepository,
 )
 from binary_bot.infrastructure.mt5.connection import ConnectionSnapshot
+
+
+@dataclass(frozen=True, slots=True)
+class ReportExport:
+    """How the page offers "Export diagnostics report": how to build one and where to suggest saving it."""
+
+    build: Callable[[], DiagnosticReport]  # runs on a worker thread; only reads engine state
+    folder: Path
+    now: Callable[[], datetime]
 
 
 @dataclass(frozen=True, slots=True)
@@ -82,11 +95,21 @@ def cell_text(table: QTableWidget, row: int, column: int) -> str:
     return "" if item is None else item.text()
 
 
+EXPORT_HINT = (
+    "Export a report to send to whoever helps you: connection, server clock, candle times and freshness, "
+    "MetaTrader 5 call speed and per-pair health. It never contains your login, password, balance or other "
+    "account data, and your Windows user name is removed from paths. It does name your broker's company "
+    "and the terminal's folder, as MetaTrader 5 reports them."
+)
+
+
 class DiagnosticsPage(QWidget):
     retry_requested = Signal()
     events_loaded = (
         Signal()
     )  # the stored events (or the reason they could not be read) are on screen
+    export_finished = Signal(str)  # the JSON report was written (its path)
+    export_failed = Signal(str)  # why the report could not be written
 
     def __init__(
         self,
@@ -94,9 +117,13 @@ class DiagnosticsPage(QWidget):
         runner: BackgroundRunner,
         symbols: list[str],
         parent: QWidget | None = None,
+        *,
+        export: ReportExport,
     ) -> None:
         super().__init__(parent)
         self._db, self._runner = db, runner
+        self._export = export
+        self._exporting = False
         self._symbols = symbols
         self._last_analysis: dict[str, AnalysisCompleted] = {}
         content = QWidget()
@@ -201,10 +228,19 @@ class DiagnosticsPage(QWidget):
         area.setWidgetResizable(True)
         area.setFrameShape(QScrollArea.Shape.NoFrame)
         area.setWidget(content)
+        self.export_button = QPushButton("Export diagnostics report\u2026")
+        self.export_button.setToolTip(EXPORT_HINT)
+        self.export_button.clicked.connect(self._choose_export_file)
+        self.export_pill = Pill("", "neutral")
+        self.export_pill.setVisible(False)
+        self.export_status = ElidedLabel("", "small")
+        self.export_status.setVisible(False)
         outer = QVBoxLayout(self)
         outer.setContentsMargins(18, 14, 18, 14)
         outer.setSpacing(10)
-        outer.addWidget(label("Diagnostics", "title"))
+        outer.addLayout(hbox(label("Diagnostics", "title"), 1, self.export_button))
+        outer.addWidget(label(EXPORT_HINT, "small", wrap=True))
+        outer.addLayout(hbox(self.export_pill, self.export_status))
         outer.addWidget(area, 1)
         self._instrument_rows: dict[str, InstrumentSnapshot] = {}
 
@@ -322,6 +358,57 @@ class DiagnosticsPage(QWidget):
         )
         _fill(self.rejection_table, [[reason, str(n)] for reason, n in data.top_rejections])
         self.events_loaded.emit()
+
+    # ------------------------------------------------------------------ export
+    def _choose_export_file(self) -> None:
+        stamp = self._export.now().strftime("%Y%m%dT%H%M%SZ")
+        suggested = self._export.folder / f"diagnostics-{stamp}.json"
+        name, _ = QFileDialog.getSaveFileName(
+            self, "Export diagnostics report", str(suggested), "Diagnostics report (*.json)"
+        )
+        if name:
+            self.export_report(Path(name))
+
+    def export_report(self, path: Path) -> None:
+        """Build the report and write it (JSON and text) on a worker thread; the window stays usable."""
+        if self._exporting:
+            return
+        self._exporting = True
+        self.export_button.setEnabled(False)
+        self._show_export_status("", "Building the report\u2026", "info")
+        build = self._export.build
+        self._runner.submit(
+            "diagnostics-export",
+            lambda: write_report(build(), path),
+            self._export_done,
+            self._export_error,
+        )
+
+    def _export_done(self, written: tuple[Path, Path]) -> None:
+        json_path, text_path = written
+        self._finish_export()
+        self._show_export_status(
+            "Saved", f"{json_path}  (and {text_path.name} next to it)", "ok", tooltip=str(json_path)
+        )
+        self.export_finished.emit(str(json_path))
+
+    def _export_error(self, exc: Exception) -> None:
+        self._finish_export()
+        reason = str(exc) or type(exc).__name__
+        self._show_export_status("Not saved", f"The report could not be written: {reason}", "bad")
+        self.export_failed.emit(reason)
+
+    def _finish_export(self) -> None:
+        self._exporting = False
+        self.export_button.setEnabled(True)
+
+    def _show_export_status(
+        self, pill: str, text: str, tone: str, tooltip: str | None = None
+    ) -> None:
+        self.export_pill.set_state(pill, tone)
+        self.export_pill.setVisible(bool(pill))
+        self.export_status.set_full_text(text, tooltip)
+        self.export_status.setVisible(True)
 
     def showEvent(self, event: object) -> None:
         super().showEvent(event)  # type: ignore[arg-type]

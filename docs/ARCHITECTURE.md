@@ -18,10 +18,11 @@ fails when this table is violated.
 | `strategies` | the five strategy modules, the regime classifier, the registry | configuration, core, market |
 | `signal_engine` | the ten validation layers, scoring, conflict resolution, proxy settlement | configuration, core, market, strategies |
 | `infrastructure` | SQLite (database, migrations, repositories), MetaTrader 5 gateway (api, discovery, connection supervisor, market data), structured logging | configuration, core, market |
+| `diagnostics` | the checks that judge real-terminal data (shared with the live tests), the stall monitor, redaction of personal data, and the exportable report (JSON and text); pure functions of plain data | configuration, core, infrastructure, market |
 | `backtesting` | proxy simulator, metrics, splits, walk-forward, surrogate controls, reports, command-line tool | configuration, core, infrastructure, market, signal_engine, strategies |
 | `services` | the live engine: per-instrument monitor, candle scheduler, bounded worker pool, publish guard, runtime | everything except gui and backtesting |
-| `gui` | PySide6 pages, widgets, view-models, theme, event bridge, background runner | application, backtesting (stored reports), configuration, core, infrastructure (repositories), market, signal_engine |
-| `main` | composition root: command line, start-up, self-check | everything |
+| `gui` | PySide6 pages, widgets, view-models, theme, event bridge, background runner | application, backtesting (stored reports), configuration, core, diagnostics (building and writing the exported report), infrastructure (repositories), market, signal_engine |
+| `main` | composition root: command line, start-up, self-check, the `--diagnose` run | everything |
 
 Two consequences worth knowing:
 
@@ -69,6 +70,7 @@ All engine threads are daemon threads and their number is bounded by configurati
 | `bb-mt5` | connection supervisor (`Mt5ConnectionManager.step` loop); binds instruments once connected and unbinds them when the terminal is lost |
 | `bb-scheduler` | candle-boundary scheduler |
 | `bb-health` | periodic health report |
+| `bb-stall` | heartbeat that sleeps for 50 ms and records how late it wakes: a late wake-up means that **all** Python threads were frozen (see [AUDIT](AUDIT_2026-12-08.md), F1) |
 | `bb-analysis-N` | `market.worker_threads` workers (default 3) behind a queue bounded by `market.max_analysis_queue` (default 32) |
 | Qt thread pool | `BackgroundRunner`: database reads for the GUI, "latest wins" per key, at most two threads |
 

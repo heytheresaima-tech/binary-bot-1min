@@ -1,7 +1,7 @@
 # Project status
 
 A persistent, honest record of what is done, what was verified and how, what is not, and what is next.
-Last updated: 2026-12-08.
+Last updated: 2026-12-08 (pull request #5).
 
 **Overall: release candidate 0.1.0, unreleased. Not ready for a final release.** The application, the
 engine, the backtester and the packaging exist and are tested; but nothing has been run against a real
@@ -10,11 +10,16 @@ MetaTrader 5 terminal and no real-market backtest exists. The license is Apache-
 Release exists. They will run the live-terminal checks and a real-data backtest first and then tag
 `v0.1.0-rc.1` themselves ([BUILD_AND_RELEASE.md](BUILD_AND_RELEASE.md)).
 
-**Engineering audit (2026-12-08):** [AUDIT_2026-12-08.md](AUDIT_2026-12-08.md) lists 16 findings with
-evidence and status (17 findings). The audit found, among others, that the `MetaTrader5` package very probably holds the
+**Engineering audit (2026-12-08):** [AUDIT_2026-12-08.md](AUDIT_2026-12-08.md) lists 18 findings with
+evidence and status. The audit found, among others, that the `MetaTrader5` package very probably holds the
 Python GIL during every call (so a long call can stall the window), that a failed first history load left an
 instrument dead until a reconnect, and that a spread-less CSV export silently loosens a backtest. The fixes
 are delivered as separate pull requests; the audit document is the authority on what is fixed and what is open.
+Fixed so far: F2, F7, F11, F12, F15 (PR #3), F3, F8, F17 (PR #4), F9 (PR #5). **Open:** F1 (now measurable on a
+real machine), F4, F5, F6, F10, F13, F14, F18; F16 is an owner action.
+
+**Next step for the owner:** [WINDOWS_VALIDATION.md](WINDOWS_VALIDATION.md), the checklist for a real Windows PC
+with a logged-in terminal. It has not been performed by anyone yet.
 
 ## What is verified, and how
 
@@ -27,6 +32,7 @@ are delivered as separate pull requests; the audit document is the authority on 
 | The release pipeline works up to the publishing step | a **rehearsal** of `release.yml` from the PR branch (2026-12-08, run 47983404448, commit `21f49a0`): tag check, full tests on Ubuntu and Windows, Windows build with the self-check, `sha256sum --check` on Linux of the archive Windows produced, release-notes extraction; the `publish` job was skipped as designed and the repository still had 0 tags and 0 releases afterwards (checked through the API). An earlier rehearsal (run 47982555002) stopped at a red Windows test job and correctly published nothing | the pushed-tag trigger and `gh release create`: never run, because nothing was tagged |
 | One analysis takes about 12-18 ms of processing (p95 18 ms) and memory stays flat | `tests/services/test_instrument.py` performance tests on a 2-vCPU Linux sandbox, Python 3.11, synthetic data | Windows hardware, real broker data |
 | The layered dependency rule holds | `tests/unit/test_architecture.py` | - |
+| Diagnostics (`--diagnose`, the Diagnostics export) are correct, attach-only and leak no personal data | unit, service and GUI tests (every derived figure, strict JSON, redaction of user and computer names, never launches a terminal, never touches the user's settings); every mutation of the derivations and the export path was caught by a test | the real terminal: a report from a test double proves nothing about it (see below for the Windows-build run) |
 | MetaTrader 5 behaviour | developed against test doubles only | **everything**: see MT5_INTEGRATION.md "Not verified on a real terminal"; `tests/mt5_live` exists for you to run |
 | Profitability of any strategy | **no evidence at all**; no real-data backtest was run | everything |
 
@@ -125,6 +131,29 @@ publishing step (see the table above); the pushed-tag trigger and `gh release cr
 release until they have run the live-terminal checks and a real-data backtest. No tag, no GitHub Release,
 no published binary.
 
+## Second directive: audit, then validation preparation (2026-12-08)
+
+The owner asked for a read-only audit first, then fixes of genuine defects only, a Windows validation package,
+diagnostics and backtest checks; no tag, no release, no overclaiming. Work is delivered as pull requests, each
+merged only after green CI:
+
+| PR | Merge commit | Content |
+|---|---|---|
+| [#3](https://github.com/heytheresaima-tech/binary-bot-1min/pull/3) | `24045fc` | the audit document and the MT5-binary inspection tool; fixes F2, F7, F11, F12, F15 |
+| [#4](https://github.com/heytheresaima-tech/binary-bot-1min/pull/4) | `2d44bec` | build verification (bundle, native self-check), the rewritten read-only live suite rehearsed against a simulated terminal, redaction; fixes F3, F8, F17 |
+| #5 (this change) | - | diagnostics: `--diagnose`, the exported report, the stall monitor, per-call latency; [WINDOWS_VALIDATION.md](WINDOWS_VALIDATION.md); fixes F9 |
+
+Still to come: backtest tooling (provenance, a five-instrument batch run with a multiple-comparison guard,
+spread-less data, memory use, window parity: F4, F5, F6, F10), housekeeping (F13, F14, F18), and instructions
+for a real-data backtest. Whether the MetaTrader 5 calls must move to a separate process (F1) depends on what
+the owner's first report shows.
+
+Tests at the time of this change: 1202 collected (1184 run by default, 18 opt-in live-terminal tests). The
+full run on Linux, Python 3.11 (the CI matrix runs 3.12): **1183 passed, 19 skipped (the 18 live-terminal tests
+and one Windows-only test), no failure, coverage 97.6 %** (CI gate: 80 %); ruff, ruff format, mypy and the
+secret scan were clean. What the continuous-integration run of this pull request shows is recorded in the
+pull request itself and in the table above once it has merged.
+
 ## Release readiness (section 31)
 
 | Area | State |
@@ -136,6 +165,7 @@ no published binary.
 | GUI | implemented and interaction-tested headless; the built exe starts on a Windows runner |
 | Stability | isolation and shutdown tested; flat memory over 7 simulated hours; **no real-terminal soak** |
 | Release | pipeline exists; its Windows build is verified on a runner; a rehearsal run is possible; **on hold by the owner - nothing is tagged or published** |
+| Validation package | the owner's checklist [WINDOWS_VALIDATION.md](WINDOWS_VALIDATION.md) and the diagnostics report exist; **nobody has run them on a real PC yet** |
 
 Because the market-data and real-backtest items are open, the project stays in release-candidate state: a
 pre-release tag (`v0.1.0-rc.1`) is the most that is justified, and the owner has chosen to hold even that
@@ -155,10 +185,11 @@ until they have run the checks in the roadmap.
   in TESTING.md) has not recurred in 8 further runs of the GUI suite under CPU contention, but its cause is
   not proven; a related, reproducible hazard (a Python-owned widget collected on a worker thread crashes Qt)
   was fixed in the test fixtures.
-* **Open audit findings** (see [AUDIT_2026-12-08.md](AUDIT_2026-12-08.md)): the MT5 calls hold the GIL (F1),
-  backtest reports lack provenance and a five-pair view (F4), a spread-less export silently loosens a backtest
-  (F5), the CSV loader is memory hungry (F6), there is no diagnostics export (F9), backtest/live window parity
-  is not measured on real data (F10).
+* **Open audit findings** (see [AUDIT_2026-12-08.md](AUDIT_2026-12-08.md)): the MT5 calls very probably hold
+  the GIL (F1; the diagnostics now measure it), backtest reports lack provenance and a five-pair view (F4), a
+  spread-less export silently loosens a backtest (F5), the CSV loader is memory hungry (F6), backtest/live
+  window parity is not measured on real data (F10), icons are left in the temp folder (F13), no scheduled
+  dependency audit or `SECURITY.md` (F14), a wrong terminal path silently falls back to another terminal (F18).
 * The copyright line in `NOTICE` is the owner's GitHub account name. If a legal name or a company should
   appear instead, that is a one-line change (ADR 0010).
 * Two parts of the release workflow have never run: the trigger on a pushed tag and the `gh release create`

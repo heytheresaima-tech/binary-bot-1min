@@ -16,7 +16,12 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from binary_bot.application.event_bus import EventBus
-from binary_bot.configuration.settings import AppSettings, DataSettings, MarketSettings
+from binary_bot.configuration.settings import (
+    AppSettings,
+    DataSettings,
+    MarketSettings,
+    TerminalSettings,
+)
 from binary_bot.core.enums import (
     ClockStatus,
     ConnectionState,
@@ -32,6 +37,7 @@ from binary_bot.core.events import (
     Event,
     HealthReportUpdated,
     InstrumentStatusUpdated,
+    SignalPublished,
     StartupProgress,
 )
 from binary_bot.infrastructure.database.database import Database
@@ -39,14 +45,16 @@ from binary_bot.infrastructure.database.repositories import (
     ConnectionEventRepository,
     OperationalEventRepository,
 )
+from binary_bot.infrastructure.mt5.types import CallRecord
 from binary_bot.services.runtime import STARTUP_STEPS, EngineRuntime
 from fixtures.backtest_data import ar1_series
 from fixtures.clocks import ManualClock
+from fixtures.factories import make_signal
 from fixtures.fake_mt5 import EXE, FakeDiscovery, FakeMt5Api, make_symbol, make_terminal
 from fixtures.live_feed import MONDAY, OFFSET, RealtimeFeed, ScriptedFeed
 
 _created: list[EngineRuntime] = []
-OWN_THREADS = ("bb-mt5", "bb-scheduler", "bb-health", "bb-analysis")
+OWN_THREADS = ("bb-mt5", "bb-scheduler", "bb-health", "bb-analysis", "bb-stall")
 
 
 def track(runtime: EngineRuntime) -> EngineRuntime:
@@ -329,6 +337,136 @@ def test_when_no_symbol_is_listed_binding_is_retried_later(db: Database) -> None
     s.runtime._next_bind_at = 0.0  # the retry timer elapsed
     s.runtime._sync_bindings()
     assert s.runtime._bound
+
+
+# ---------------------------------------------------------------------------- diagnostics inputs
+
+
+def test_the_runtime_assembles_everything_the_diagnostics_report_needs(db: Database) -> None:
+    s = Setup(db)
+    s.pretend_started()
+    s.connect_and_bind()
+    s.warm_ticks()
+    s.next_minute()
+    s.runtime.scheduler.step()
+    s.drain()
+    inputs = s.runtime.diagnostics_inputs(mode="test run", duration_s=12.0)
+    assert inputs.mode == "test run" and inputs.duration_s == 12.0
+    assert inputs.connection.state is ConnectionState.CONNECTED
+    (row,) = inputs.instruments
+    assert row.symbol == "EURUSD" and row.broker_symbol == "EURUSDm" and row.analyses_run == 1
+    assert row.scheduler_delay_ms == pytest.approx(400.0, abs=1.0)
+    assert row.scheduler_delay_max_ms == pytest.approx(400.0, abs=1.0)
+    assert set(inputs.candles) == {"EURUSD"} and len(inputs.candles["EURUSD"]) > 0
+    assert "rates_from_pos" in inputs.gateway.by_function  # the gateway kept per-function evidence
+    assert inputs.timing.analyses == 1
+    assert inputs.timing.scheduler_delay_ms.n == 1
+    assert inputs.timing.scheduler_delay_ms.p50 == pytest.approx(400.0, abs=1.0)
+    assert inputs.timing.data_latency_ms.n == 1 and inputs.timing.processing_ms.n == 1
+    assert inputs.timing.published_signals == 0 and inputs.timing.publication_latency_ms.n == 0
+    assert inputs.health.workers_expected >= 0
+    assert inputs.settings["instruments"] == ["EURUSD"]
+    assert inputs.settings["auto_launch"] is True  # a plain description of the settings that matter
+    assert "password" not in str(inputs.settings).lower()
+
+
+def test_a_configured_terminal_path_reaches_the_report_inputs_only_as_a_yes(db: Database) -> None:
+    """The path contains the Windows user name; the report needs to know only that a path is set."""
+    settings = AppSettings(
+        terminal=TerminalSettings(terminal_path=r"C:\Users\Alice\MT5\terminal64.exe"),
+        market=MarketSettings(instruments=["EURUSD"]),
+    )
+    s = Setup(db, settings=settings)
+    shown = s.runtime.diagnostics_inputs(mode="m", duration_s=None).settings
+    assert shown["terminal_path_configured"] is True
+    assert "Alice" not in str(shown) and "terminal64" not in str(shown)
+    unset = Setup(db).runtime.diagnostics_inputs(mode="m", duration_s=None).settings
+    assert unset["terminal_path_configured"] is False
+
+
+def test_recent_connection_events_travel_with_the_inputs(db: Database) -> None:
+    s = Setup(db)
+    s.connect_and_bind()
+    events = s.runtime.diagnostics_inputs(mode="m", duration_s=None).connection_events
+    assert events and {"occurred_at_utc", "old_state", "new_state", "reason"} <= set(events[0])
+    assert any(e["new_state"] == "CONNECTED" for e in events)
+
+
+def test_a_published_signal_adds_to_the_publication_latency_statistics(db: Database) -> None:
+    s = Setup(db)
+    s.pretend_started()
+    s.runtime._bus.publish(
+        SignalPublished(signal=make_signal())
+    )  # carries publication_latency_ms=350
+    timing = s.runtime.diagnostics_inputs(mode="m", duration_s=None).timing
+    assert timing.published_signals == 1
+    assert timing.publication_latency_ms.n == 1 and timing.publication_latency_ms.max == 350.0
+
+
+def test_the_stall_monitor_runs_with_the_engine_and_is_gone_afterwards(db: Database) -> None:
+    s = Setup(db)
+    s.runtime.start()
+    try:
+        wait_until(
+            lambda: any(t.name == "bb-stall" and t.is_alive() for t in threading.enumerate()),
+            what="the stall monitor thread",
+        )
+        assert s.runtime.diagnostics_inputs(mode="m", duration_s=None).stalls.count == 0
+    finally:
+        s.runtime.stop(timeout_s=5)
+    assert not any(t.name == "bb-stall" for t in threading.enumerate())
+
+
+def test_the_stall_evidence_covers_the_whole_run_not_just_the_last_minute(db: Database) -> None:
+    """A freeze at start-up must still be in the evidence when the report is made minutes later."""
+    s = Setup(db)
+    s.runtime.start()
+    try:
+        now = time.monotonic()
+        s.runtime._stalls.observe(now - 300.0, now - 297.0)  # a 3 s freeze, five minutes ago
+        stalls = s.runtime.diagnostics_inputs(mode="m", duration_s=None).stalls
+        assert stalls.window_s is None
+        assert stalls.count == 1 and stalls.max_ms == pytest.approx(3000.0)
+    finally:
+        s.runtime.stop(timeout_s=5)
+
+
+def test_the_inputs_say_how_long_the_engine_has_been_running(db: Database) -> None:
+    """For a report exported from the open window: the evidence covers the time since the start."""
+    s = Setup(db)
+    assert s.runtime.diagnostics_inputs(mode="m").duration_s is None  # never started: no claim
+    s.runtime._started_at = time.monotonic() - 90.0
+    assert s.runtime.diagnostics_inputs(mode="m").duration_s == pytest.approx(90.0, abs=2.0)
+    assert (
+        s.runtime.diagnostics_inputs(mode="m", duration_s=12.0).duration_s == 12.0
+    )  # explicit wins
+
+
+def test_starting_the_engine_starts_the_clock_the_report_measures_from(db: Database) -> None:
+    s = Setup(db)
+    before = time.monotonic()
+    s.runtime.start()
+    try:
+        started_at = s.runtime._started_at
+        assert started_at is not None and before <= started_at <= time.monotonic()
+        duration = s.runtime.diagnostics_inputs(mode="m").duration_s
+        assert duration is not None and 0.0 <= duration < 30.0
+    finally:
+        s.runtime.stop(timeout_s=5)
+
+
+def test_a_call_stalled_by_metatrader_is_named_in_the_inputs(db: Database) -> None:
+    s = Setup(db)
+    s.pretend_started()
+    # a slow call is in the gateway's log, and the heartbeat saw all threads freeze at that moment
+    gateway = s.runtime._gateway
+    now = time.monotonic()
+    gateway._slow.append(CallRecord("initialize", now - 4.0, 3000.0, False))
+    s.runtime._stalls.observe(expected_at=now - 3.5, woke_at=now - 1.5)
+    summary = s.runtime.diagnostics_inputs(mode="m", duration_s=None).stalls
+    assert summary.max_ms == pytest.approx(2000.0) and [
+        c.name for c in summary.overlapping_calls
+    ] == ["initialize"]
 
 
 # ---------------------------------------------------------------------------- late binding / retries

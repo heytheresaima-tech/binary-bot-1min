@@ -623,6 +623,47 @@ def test_the_first_tick_seen_after_a_start_is_not_evidence_of_a_live_feed(db: Da
     assert seen == [(float(live), True)], "a change seen between two polls is a genuine sample"
 
 
+def test_the_monitor_describes_itself_for_the_diagnostics_report(db: Database) -> None:
+    rig = make_rig(db, settings=permissive_settings(), runner=stub_runner(make_idle(TC)))
+    before = rig.monitor.diagnostics()
+    assert before.scheduler_delay_ms is None and before.analyses_run == 0  # nothing analysed yet
+    rig.analyse()
+    after = rig.monitor.diagnostics()
+    assert after.symbol == "EURUSD" and after.broker_symbol == rig.feed.broker
+    assert after.stored_candles == rig.monitor.stored_candles
+    assert after.forming_open_server == rig.feed.forming_open
+    assert after.last_closed_open_server == rig.feed.last_closed_open
+    assert after.bid and after.ask and after.ask > after.bid
+    assert after.point == POINT and after.digits == 5
+    assert after.analyses_run == 1 and after.candles_missed == 0 and after.analyses_dropped == 0
+    assert after.scheduler_delay_ms == pytest.approx(400.0, abs=1.0)
+    assert after.data_latency_ms == pytest.approx(400.0, abs=1.0)
+    assert after.processing_ms is not None and after.processing_ms >= 0.0
+    assert after.health == "OK" and after.data_status == "OK"
+
+
+def test_the_monitor_remembers_its_slowest_detection_of_a_new_candle(db: Database) -> None:
+    """The report must judge the worst boundary of the run, not only the latest one."""
+    rig = make_rig(db, settings=permissive_settings(), runner=stub_runner(make_idle(TC)))
+    assert rig.monitor.diagnostics().scheduler_delay_max_ms is None
+    rig.analyse(latency_s=4.0)  # MetaTrader 5 showed the new candle four seconds late
+    rig.analyse(latency_s=0.4)
+    rig.analyse(latency_s=0.9)
+    d = rig.monitor.diagnostics()
+    assert d.analyses_run == 3
+    assert d.scheduler_delay_ms == pytest.approx(900.0, abs=1.0)  # the latest
+    assert d.scheduler_delay_max_ms == pytest.approx(4000.0, abs=1.0)  # the slowest of the run
+
+
+def test_an_unbound_monitor_describes_itself_without_inventing_values(db: Database) -> None:
+    rig = make_rig(db, load=False, warm=False)
+    rig.monitor.mark_unavailable("No symbol matching EURUSD found at this broker.")
+    d = rig.monitor.diagnostics()
+    assert d.broker_symbol is None and d.stored_candles == 0
+    assert d.forming_open_server is None and d.last_closed_open_server is None and d.bid is None
+    assert d.health == "FAILED" and "No symbol matching" in d.health_detail
+
+
 def test_ticks_going_silent_show_up_on_the_card_between_analyses(db: Database) -> None:
     rig = make_rig(db, settings=permissive_settings(), runner=stub_runner(make_idle(TC)))
     rig.analyse()
