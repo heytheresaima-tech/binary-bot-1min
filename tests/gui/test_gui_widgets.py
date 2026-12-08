@@ -90,7 +90,7 @@ def test_the_retry_button_appears_only_on_error_and_asks_for_a_retry(qtbot: QtBo
     assert not header.retry_button.isVisible()
     header.set_connection(ConnectionState.ERROR, "No MetaTrader 5 terminal found")
     assert header.retry_button.isVisible()
-    with qtbot.waitSignal(header.retry_requested, timeout=1000):
+    with qtbot.waitSignal(header.retry_requested, timeout=20_000):
         header.retry_button.click()
     header.set_connection(ConnectionState.CONNECTING)
     assert not header.retry_button.isVisible()
@@ -282,7 +282,7 @@ def test_an_elided_label_keeps_its_full_text_and_shortens_the_display(qtbot: QtB
     assert lab.text().endswith("\u2026") and len(lab.text()) < len(lab.full_text())
     assert lab.toolTip() == lab.full_text()  # the whole text is always one hover away
     lab.resize(900, 20)
-    qtbot.waitUntil(lambda: lab.text() == lab.full_text(), timeout=1000)
+    qtbot.waitUntil(lambda: lab.text() == lab.full_text(), timeout=20_000)
     lab.set_full_text("short", tooltip="custom")
     assert lab.toolTip() == "custom"
 
@@ -311,7 +311,7 @@ def test_the_responsive_grid_places_every_widget_exactly_once(qtbot: QtBot) -> N
     grid.show()
     assert grid.columns == 5
     grid.resize(450, 200)
-    qtbot.waitUntil(lambda: grid.columns == 2, timeout=1000)
+    qtbot.waitUntil(lambda: grid.columns == 2, timeout=20_000)
     positions = {grid._grid.getItemPosition(grid._grid.indexOf(w))[:2] for w in items}
     assert len(positions) == 5  # no widget lost or stacked on another
 

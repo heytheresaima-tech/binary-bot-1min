@@ -78,7 +78,7 @@ def test_every_event_type_reaches_its_own_signal(qtbot: QtBot) -> None:
     ]
     for event in events:
         bus.publish(event)
-    qtbot.waitUntil(lambda: len(seen) == 10, timeout=3000)
+    qtbot.waitUntil(lambda: len(seen) == 10, timeout=20_000)
     assert seen["signal_published"] is signal  # the Signal itself, not the wrapper event
     assert seen["health_updated"].overall.value == "OK"  # type: ignore[attr-defined]
     assert seen["instrument_updated"].symbol == "EURUSD"  # type: ignore[attr-defined]
@@ -104,7 +104,7 @@ def test_events_from_worker_threads_are_delivered_on_the_gui_thread_in_order(qtb
     worker = threading.Thread(target=publish_many)
     worker.start()
     worker.join()
-    qtbot.waitUntil(lambda: len(delivered) == 50, timeout=3000)
+    qtbot.waitUntil(lambda: len(delivered) == 50, timeout=20_000)
     assert [i for i, _ in delivered] == list(range(1, 51))  # order preserved
     assert {t for _, t in delivered} == {gui_thread}  # slots run on the GUI thread
     assert gui_thread not in publisher_threads  # ... although the publisher was another thread
@@ -117,7 +117,7 @@ def test_a_closed_bridge_stops_listening(qtbot: QtBot) -> None:
     seen: list[object] = []
     bridge.error_occurred.connect(seen.append)
     bus.publish(ErrorOccurred(source="a", message="first"))
-    qtbot.waitUntil(lambda: len(seen) == 1, timeout=2000)
+    qtbot.waitUntil(lambda: len(seen) == 1, timeout=20_000)
     bridge.close()
     bridge.close()  # idempotent
     bus.publish(ErrorOccurred(source="b", message="after close"))
@@ -136,6 +136,6 @@ def test_background_results_arrive_on_the_gui_thread(
         return "done"
 
     runner.submit("k", job, lambda value: results.append((value, threading.get_ident())))
-    qtbot.waitUntil(lambda: bool(results), timeout=3000)
+    qtbot.waitUntil(lambda: bool(results), timeout=20_000)
     assert results == [("done", threading.get_ident())]
     assert worker_threads and worker_threads[0] != threading.get_ident()

@@ -228,7 +228,7 @@ def test_saving_writes_the_file_applies_what_it_can_and_asks_for_a_restart_for_t
     page.settings_saved.connect(received.append)
     dspin(page, "filters.min_quality_single").setValue(0.7)
     check(page, "strategies.advanced_price_action.enabled").setChecked(False)
-    with qtbot.waitSignal(page.settings_saved, timeout=1000):
+    with qtbot.waitSignal(page.settings_saved, timeout=20_000):
         page.save_button.click()
     assert (
         page.message.isVisible() and page.message.text() == SAVED

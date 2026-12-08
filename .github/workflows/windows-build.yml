@@ -86,6 +86,8 @@ jobs:
           Get-Content $report | Write-Host
           if ($process.ExitCode -ne 0) { throw "self-check failed (exit code $($process.ExitCode))" }
           $result = Get-Content $report -Raw | ConvertFrom-Json
+          # also as an annotation, so the report can be read without downloading the artifact
+          Write-Host "::notice title=Self-check report::$(($result | ConvertTo-Json -Compress -Depth 6))"
           if (-not $result.ok) { throw "self-check reported ok = false" }
           if ($result.checks.mt5_package -ne "importable") { throw "the MetaTrader5 package is not importable in the build: $($result.checks.mt5_package)" }
       - name: Zip and checksum

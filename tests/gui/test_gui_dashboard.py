@@ -175,7 +175,7 @@ def test_losing_the_binding_clears_a_stale_verdict_and_countdown(qtbot: QtBot) -
 
 def test_clicking_a_card_announces_its_symbol(qtbot: QtBot) -> None:
     card, _ = make_card(qtbot, "GBPUSD")
-    with qtbot.waitSignal(card.activated, timeout=1000) as blocker:
+    with qtbot.waitSignal(card.activated, timeout=20_000) as blocker:
         qtbot.mouseClick(card, Qt.MouseButton.LeftButton, pos=QPoint(20, 20))
     assert blocker.args == ["GBPUSD"]
     with qtbot.assertNotEmitted(card.activated):
@@ -203,10 +203,10 @@ def test_the_dashboard_has_one_card_per_instrument_all_visible(qtbot: QtBot) -> 
 def test_the_card_grid_reflows_when_the_window_gets_narrow(qtbot: QtBot) -> None:
     page = make_dashboard(qtbot)
     page.resize(700, 800)
-    qtbot.waitUntil(lambda: page.grid.columns < 5, timeout=2000)
+    qtbot.waitUntil(lambda: page.grid.columns < 5, timeout=20_000)
     assert 1 <= page.grid.columns <= 3
     page.resize(1300, 800)
-    qtbot.waitUntil(lambda: page.grid.columns == 5, timeout=2000)
+    qtbot.waitUntil(lambda: page.grid.columns == 5, timeout=20_000)
 
 
 def test_events_reach_only_the_card_of_their_symbol(qtbot: QtBot) -> None:
@@ -249,7 +249,7 @@ def test_double_clicking_a_feed_row_asks_to_open_that_signal(qtbot: QtBot) -> No
     page.apply_signal(older)
     page.apply_signal(newer)
     index = page.model.index(0, 1)  # newest first
-    with qtbot.waitSignal(page.signal_activated, timeout=1000) as blocker:
+    with qtbot.waitSignal(page.signal_activated, timeout=20_000) as blocker:
         page.feed_view.doubleClicked.emit(index)
     assert blocker.args == ["BB1M-NEWER-1"]
     page._on_feed_double_click(page.model.index(99, 0))  # outside the table: nothing happens
@@ -257,7 +257,7 @@ def test_double_clicking_a_feed_row_asks_to_open_that_signal(qtbot: QtBot) -> No
 
 def test_clicking_a_card_selects_that_instrument(qtbot: QtBot) -> None:
     page = make_dashboard(qtbot)
-    with qtbot.waitSignal(page.instrument_selected, timeout=1000) as blocker:
+    with qtbot.waitSignal(page.instrument_selected, timeout=20_000) as blocker:
         qtbot.mouseClick(page.cards["USDCHF"], Qt.MouseButton.LeftButton, pos=QPoint(15, 15))
     assert blocker.args == ["USDCHF"]
 

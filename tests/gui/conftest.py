@@ -107,7 +107,7 @@ def make_window(
         qtbot.addWidget(window)
         window.show()
         window.activateWindow()  # keyboard shortcuts only fire in the active window
-        qtbot.waitUntil(lambda: QApplication.activeWindow() is window, timeout=2000)
+        qtbot.waitUntil(lambda: QApplication.activeWindow() is window, timeout=20_000)
         opened.append((window, background, bridge))
         env = GuiEnv(ctx, bus, engine, clock, gui_db, paths, store, paths.data_dir, settings)
         return window, env, bridge

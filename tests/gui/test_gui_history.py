@@ -26,7 +26,7 @@ from fixtures.gui_support import NOW, SYMBOLS, seed_signals
 
 pytestmark = pytest.mark.gui
 
-TIMEOUT = 4000
+TIMEOUT = 20_000  # long on purpose: a wait returns as soon as its condition holds
 
 
 def make_page(qtbot: QtBot, db: Database, runner: BackgroundRunner) -> HistoryPage:

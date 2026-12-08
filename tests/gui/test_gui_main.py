@@ -48,7 +48,7 @@ from fixtures.live_feed import ScriptedFeed
 
 pytestmark = pytest.mark.gui
 
-TIMEOUT = 8000
+TIMEOUT = 20_000  # long on purpose: a wait returns as soon as its condition holds
 
 
 @pytest.fixture

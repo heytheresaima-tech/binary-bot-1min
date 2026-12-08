@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import sys
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -30,6 +31,20 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
     for item in items:
         if "mt5_live" in item.keywords:
             item.add_marker(skip)
+
+
+def pytest_runtest_logreport(report: pytest.TestReport) -> None:
+    """On GitHub Actions every failure also becomes an annotation on the check run.
+
+    Annotations are readable through the API; the raw job log is not always reachable by tooling, so a
+    red build would otherwise not say which test failed.
+    """
+    if os.environ.get("GITHUB_ACTIONS") != "true" or not report.failed:
+        return
+    lines = [line for line in report.longreprtext.strip().splitlines() if line.strip()]
+    message = f"{report.nodeid} ({report.when}): {' | '.join(lines[-3:])}"[:700]
+    message = message.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+    print(f"\n::error title=pytest failure::{message}", file=sys.__stdout__, flush=True)
 
 
 @pytest.fixture

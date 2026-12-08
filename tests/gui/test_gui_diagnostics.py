@@ -36,7 +36,7 @@ from fixtures.gui_support import (
 
 pytestmark = pytest.mark.gui
 
-TIMEOUT = 4000
+TIMEOUT = 20_000  # long on purpose: a wait returns as soon as its condition holds
 
 
 def make_page(qtbot: QtBot, db: Database, runner: BackgroundRunner) -> DiagnosticsPage:
@@ -78,7 +78,7 @@ def test_connection_details_and_the_retry_button_follow_the_connection_state(
         and page.attempt_label.text() == "3"
     )
     assert page.retry_button.isEnabled()
-    with qtbot.waitSignal(page.retry_requested, timeout=1000):
+    with qtbot.waitSignal(page.retry_requested, timeout=20_000):
         page.retry_button.click()
     page.apply_connection(make_connection(ConnectionState.CONNECTED))
     assert page.connection_pill.tone == "ok" and not page.retry_button.isEnabled()

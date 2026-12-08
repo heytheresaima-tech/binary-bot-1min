@@ -796,3 +796,60 @@ def test_database_errors_while_settling_outcomes_are_contained(
     monkeypatch.setattr(SignalRepository, "save_outcome", broken_save)
     rig.analyse()
     assert rig.of(SignalOutcomeResolved) == []  # not announced because it was not stored
+
+
+# ------------------------------------------------------------------------------- performance budget
+#
+# Not a benchmark: generous limits that only a gross regression (an accidental quadratic loop, a leak)
+# would break. Measured numbers are printed with `pytest -s`; see docs/TESTING.md.
+
+
+def _long_feed(minutes: int) -> ScriptedFeed:
+    series = ar1_series(2000 + minutes + 20, 0.0, seed=8, start=MONDAY)
+    return ScriptedFeed(series=series, broker="EURUSDm", forming_index=2000)
+
+
+def test_an_analysis_uses_a_small_fraction_of_the_publication_budget(
+    db: Database, capsys: pytest.CaptureFixture[str]
+) -> None:
+    rig = make_rig(db, feed=_long_feed(80))
+    millis = sorted(
+        report.timing.processing_ms
+        for report in (rig.analyse() for _ in range(80))
+        if report.timing is not None
+    )
+    assert len(millis) == 80
+    p50, p95 = millis[len(millis) // 2], millis[int(len(millis) * 0.95)]
+    with capsys.disabled():
+        print(
+            f"\nanalysis time over 80 minutes, 2000-bar history: p50 {p50:.1f} ms, p95 {p95:.1f} ms"
+        )
+    budget = (
+        rig.settings.filters.max_publication_latency_ms
+    )  # 3000 ms from candle open to publication
+    assert (
+        p95 < 0.10 * budget
+    )  # an analysis may use at most a tenth of the budget even on a slow runner
+
+
+@pytest.mark.slow
+def test_memory_stays_flat_over_a_long_run(
+    db: Database, capsys: pytest.CaptureFixture[str]
+) -> None:
+    import gc
+
+    import psutil
+
+    rig = make_rig(db, feed=_long_feed(420))
+    process = psutil.Process()
+    readings: dict[int, float] = {}
+    for minute in range(1, 421):
+        rig.analyse()
+        if minute in (50, 420):
+            gc.collect()
+            readings[minute] = process.memory_info().rss / 1e6
+    growth = readings[420] - readings[50]
+    with capsys.disabled():
+        print(f"\nmemory after 50 / 420 analyses: {readings[50]:.1f} / {readings[420]:.1f} MB")
+    assert len(rig.monitor.candles()) == rig.settings.market.history_bars  # the store is bounded
+    assert growth < 30.0  # about seven hours of minutes: no leak per analysis
