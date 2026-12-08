@@ -63,3 +63,6 @@ class DataSummary:
     longest_gap_minutes: int
     point: float
     source: str
+    bars_with_spread: int = 0  # bars whose spread is recorded (finite and above 0)
+    file_sha256: str = ""  # SHA-256 of the source file's bytes (empty when not read from a file)
+    file_bytes: int = 0

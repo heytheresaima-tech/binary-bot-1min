@@ -455,15 +455,26 @@ class SensitivityRow:
     stats: PerformanceStats
 
 
+NO_SPREAD_LABEL = (
+    "bar spread charged against the trader (not measurable: the data has no spread, "
+    "so this row repeats the first)"
+)
+
+
 def settlement_sensitivity(
-    trades: Sequence[SimulatedTrade], m1: CandleArrays, point: float, ev: Evaluator
+    trades: Sequence[SimulatedTrade],
+    m1: CandleArrays,
+    point: float,
+    ev: Evaluator,
+    *,
+    spread_available: bool = True,
 ) -> list[SensitivityRow]:
     """Re-settle the same signals under harsher assumptions to show how fragile a result is."""
     base = ev.settlement
     scenarios: list[tuple[str, SettlementSettings]] = [
         ("as configured", base),
         (
-            "bar spread charged against the trader",
+            "bar spread charged against the trader" if spread_available else NO_SPREAD_LABEL,
             base.model_copy(update={"spread_mode": "bar_spread"}),
         ),
         ("entry slippage 5 points", base.model_copy(update={"entry_slippage_points": 5.0})),

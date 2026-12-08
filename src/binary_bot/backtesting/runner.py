@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import replace
 
 from binary_bot.backtesting.analysis import (
     Evaluator,
@@ -17,13 +18,22 @@ from binary_bot.backtesting.analysis import (
     settlement_sensitivity,
 )
 from binary_bot.backtesting.config import BacktestConfig
-from binary_bot.backtesting.data import BacktestDataError, infer_point, summarize
+from binary_bot.backtesting.data import (
+    BacktestDataError,
+    apply_assumed_spread,
+    infer_point,
+    spread_note,
+    summarize,
+)
 from binary_bot.backtesting.metrics import (
+    ALPHA,
     VERDICT_BELOW,
     VERDICT_CANDIDATE,
     VERDICT_NO_EDGE,
     PerformanceStats,
 )
+from binary_bot.backtesting.parity import WindowParity, verify_window_parity
+from binary_bot.backtesting.provenance import build_provenance, result_fingerprint
 from binary_bot.backtesting.report import (
     PROXY_BANNER,
     REPORT_SCHEMA,
@@ -75,6 +85,20 @@ def _assumptions(settings: AppSettings, cfg: BacktestConfig, floor: float) -> di
                 f"{f.min_quality_multi:.2f} (two or more); simulated at floor {floor:.2f} and filtered after"
             ),
             "execution": "no broker, platform, latency, requote or payout-change effects are modelled",
+            "spread_filter": (
+                f"bars without a recorded spread are given {cfg.assumed_spread_points:g} points, an "
+                "assumption, for the spread filter and for any spread charged at settlement"
+                if cfg.assumed_spread_points is not None
+                else "each bar's recorded spread; a bar without one counts as unknown and the spread "
+                "filter lets it pass (the report warns when that applies)"
+            ),
+            "multiple_comparisons": (
+                "none declared (a single hypothesis); every instrument or settings variant tried "
+                "enlarges the family and should be counted with --family-size"
+                if cfg.family_size == 1
+                else f"{cfg.family_size} hypotheses declared; a CANDIDATE verdict needs "
+                f"p < {ALPHA / cfg.family_size:.4f} (Bonferroni: {ALPHA:g} / {cfg.family_size})"
+            ),
             "independence": (
                 "signals on neighbouring minutes share information, so plain confidence intervals are "
                 "optimistic; block-bootstrap intervals are shown next to them"
@@ -85,9 +109,19 @@ def _assumptions(settings: AppSettings, cfg: BacktestConfig, floor: float) -> di
 
 
 def derive_verdict(
-    oos: PerformanceStats, wf_pooled: PerformanceStats | None, confidence: float = 0.95
+    oos: PerformanceStats,
+    wf_pooled: PerformanceStats | None,
+    confidence: float = 0.95,
+    *,
+    family_size: int = 1,
+    spread_unfiltered: bool = False,
 ) -> tuple[str, str]:
-    """Headline verdict from the out-of-sample partition, vetoed by the pooled walk-forward result."""
+    """Headline verdict from the out-of-sample partition, vetoed by what contradicts or limits it.
+
+    A CANDIDATE EDGE is only kept when the pooled walk-forward result does not contradict it, when it
+    survives the correction for the number of hypotheses declared (``family_size``) and when the spread
+    filter of the live application could actually be applied to the data (``spread_unfiltered`` False).
+    """
     rate = "n/a" if oos.win_rate is None else f"{oos.win_rate:.1%}"
     interval = (
         ""
@@ -105,16 +139,33 @@ def derive_verdict(
             f"win rate {wf_rate}."
         )
     verdict = oos.verdict
-    if verdict == VERDICT_CANDIDATE:
-        if wf_pooled is None:
-            detail += " Walk-forward was not available, so this result has not been cross-checked."
-        elif not wf_pooled.sample_adequate:
-            detail += " The walk-forward sample is too small to cross-check this result."
-        elif wf_pooled.verdict in (VERDICT_NO_EDGE, VERDICT_BELOW):
-            verdict = (
-                f"{VERDICT_NO_EDGE} - the out-of-sample partition looked favourable but "
-                "walk-forward did not confirm it"
+    if verdict != VERDICT_CANDIDATE:
+        return verdict, detail
+    vetoes: list[str] = []
+    if wf_pooled is None:
+        detail += " Walk-forward was not available, so this result has not been cross-checked."
+    elif not wf_pooled.sample_adequate:
+        detail += " The walk-forward sample is too small to cross-check this result."
+    elif wf_pooled.verdict in (VERDICT_NO_EDGE, VERDICT_BELOW):
+        vetoes.append("walk-forward did not confirm it")
+    if family_size > 1:
+        limit = ALPHA / family_size
+        if oos.p_value is None or oos.p_value >= limit:
+            seen = "no p-value" if oos.p_value is None else f"p = {oos.p_value:.4f}"
+            vetoes.append(
+                f"it is not significant after correcting for {family_size} hypotheses tested "
+                f"(needs p < {limit:.4f}, observed {seen})"
             )
+    if spread_unfiltered:
+        vetoes.append(
+            "the data has no usable spread, so the live spread filter was not applied "
+            "(see the warnings)"
+        )
+    if vetoes:
+        verdict = (
+            f"{VERDICT_NO_EDGE} - the out-of-sample partition looked favourable but "
+            + "; ".join(vetoes)
+        )
     return verdict, detail
 
 
@@ -133,6 +184,8 @@ def run_backtest(
 
     if cfg.max_bars is not None and len(m1) > cfg.max_bars:
         m1 = m1.tail(cfg.max_bars)
+    as_read = m1  # exactly the candles of the file, for the fingerprints and the spread coverage
+    m1, spread_filled = apply_assumed_spread(m1, cfg.assumed_spread_points)
     point = cfg.point or infer_point(m1)
     floor = min(
         min(cfg.threshold_grid),
@@ -148,7 +201,10 @@ def run_backtest(
             f"{len(m1)} bars are not enough: at least {sim.first_decision_index + 200} are required "
             f"({sim.first_decision_index} for warm-up plus a minimum evaluation window)"
         )
-    data_summary = data or summarize(m1, source="in-memory", point=point)
+    data_summary = data or summarize(as_read, source="in-memory", point=point)
+    evaluated = summarize(as_read, source=data_summary.source, point=point)
+    spread_msg = spread_note(evaluated, cfg.assumed_spread_points)
+    spread_unfiltered = spread_msg is not None and cfg.assumed_spread_points is None
     ev = Evaluator(settings, cfg)
 
     say("features", 0.02)
@@ -223,10 +279,28 @@ def run_backtest(
         ),
     )
     say("sensitivity", 0.85)
-    sensitivity = settlement_sensitivity(configured, m1, point, ev)
+    sensitivity = settlement_sensitivity(
+        configured,
+        m1,
+        point,
+        ev,
+        spread_available=evaluated.bars_with_spread > 0 or spread_filled > 0,
+    )
 
     causality = verify_causality(
         sim, m1, mf, _sample_indices(first, last, cfg.causality_checks, cfg.seed)
+    )
+    say("parity", 0.88)
+    parity = verify_window_parity(
+        sim,
+        m1,
+        mf,
+        [t.index for t in trades],
+        first=first,
+        last=last,
+        window=settings.market.history_bars,
+        per_group=cfg.parity_checks,
+        seed=cfg.seed,
     )
 
     surrogates: SurrogateResult | None = None
@@ -249,13 +323,32 @@ def run_backtest(
         raise BacktestCancelledError("backtest cancelled before completion")
     oos_stats = stats_by_name["oos"]
     verdict, detail = derive_verdict(
-        oos_stats, walk.pooled_fixed if walk is not None else None, cfg.confidence
+        oos_stats,
+        walk.pooled_fixed if walk is not None else None,
+        cfg.confidence,
+        family_size=cfg.family_size,
+        spread_unfiltered=spread_unfiltered,
     )
     warnings = _warnings(
-        m1, data_summary, result.summary.signals, oos_stats, walk, causality.passed, cfg
+        m1,
+        evaluated.span_days,
+        result.summary.signals,
+        oos_stats,
+        walk,
+        causality.passed,
+        cfg,
+        spread_msg=spread_msg,
+        parity=parity,
     )
     say("done", 1.0)
-    return BacktestReport(
+    provenance = build_provenance(
+        data=data_summary,
+        evaluated=as_read,
+        spread_filled_bars=spread_filled,
+        settings=settings,
+        cfg=cfg,
+    )
+    report = BacktestReport(
         schema=REPORT_SCHEMA,
         label=cfg.label,
         symbol=cfg.symbol,
@@ -275,29 +368,45 @@ def run_backtest(
         sensitivity=tuple(sensitivity),
         surrogates=surrogates,
         causality=causality,
+        parity=parity,
         verdict=verdict,
         verdict_detail=detail,
         warnings=tuple(warnings),
+        provenance=provenance,
     )
+    fingerprint = result_fingerprint(report.to_dict(), provenance)
+    return replace(report, provenance=replace(provenance, result_sha256=fingerprint))
 
 
 def _warnings(
     m1: CandleArrays,
-    data: DataSummary,
+    span_days: float,
     signals: int,
     oos: PerformanceStats,
     walk: object,
     causality_ok: bool,
     cfg: BacktestConfig,
+    *,
+    spread_msg: str | None,
+    parity: WindowParity,
 ) -> list[str]:
     out = ["Proxy settlement: results do not describe any broker's real outcomes."]
     if not causality_ok:
         out.append(
             "CAUSALITY SPOT-CHECK FAILED: decisions differed on truncated data. Do not trust this run."
         )
-    if data.span_days < 30:
+    if spread_msg is not None:
+        out.append(f"SPREAD: {spread_msg[0].upper()}{spread_msg[1:]}.")
+    if parity.checked > 0 and not parity.passed:
         out.append(
-            f"Only {data.span_days:.0f} days of data: market regimes are not represented; treat as a smoke test."
+            f"LIVE-WINDOW PARITY: {parity.material_differences} of {parity.checked} sampled decisions "
+            f"would have published a different signal when decided from the last {parity.window_bars} "
+            "candles only, as the application does. This backtest then describes a slightly different "
+            "engine than the one that runs live (see the parity section)."
+        )
+    if span_days < 30:
+        out.append(
+            f"Only {span_days:.0f} days of data: market regimes are not represented; treat as a smoke test."
         )
     if not oos.sample_adequate:
         out.append(

@@ -76,12 +76,17 @@ strategies agreed, which layers passed, the timestamps and measured delays). A s
 ## Backtesting on your own data
 
 ```
-binary-bot-backtest --csv EURUSD_M1.csv --symbol EURUSD --surrogates 20 --out reports --store
+binary-bot-backtest --csv EURUSD_M1.csv --symbol EURUSD --surrogates 20 --out reports --store     # one instrument
+binary-bot-backtest --pair EURUSD=eurusd.csv --pair GBPUSD=gbpusd.csv ... --out reports            # up to five
+binary-bot-backtest --pair EURUSD=eurusd.csv --check-data                                          # only describe the file
 ```
 
 The command prints a verdict (INSUFFICIENT SAMPLE, BELOW BREAK-EVEN, NO DETECTABLE EDGE or CANDIDATE EDGE)
-with its confidence intervals and warnings. Read [docs/BACKTESTING.md](docs/BACKTESTING.md) first: the
-settlement model is a proxy and a good-looking number is a hypothesis, not a result.
+with its confidence intervals and warnings; a batch also writes one table of all instruments, **corrected for
+having looked at several**. Every report records the software, settings and a hash of the data it came from.
+Read [docs/BACKTESTING.md](docs/BACKTESTING.md) first: the settlement model is a proxy and a good-looking
+number is a hypothesis, not a result. The step-by-step guide for running it on your own market data is
+[docs/REAL_DATA_BACKTEST.md](docs/REAL_DATA_BACKTEST.md); no real-data run has been done yet.
 
 ## Development
 
@@ -107,7 +112,7 @@ python -m binary_bot.main --diagnose     # attach-only report (needs a running t
 
 Documentation: [Architecture](docs/ARCHITECTURE.md) · [Strategies](docs/STRATEGIES.md) ·
 [Signal engine](docs/SIGNAL_ENGINE.md) · [MT5 integration](docs/MT5_INTEGRATION.md) ·
-[Backtesting](docs/BACKTESTING.md) · [Testing](docs/TESTING.md) ·
+[Backtesting](docs/BACKTESTING.md) · [Real-data backtest guide](docs/REAL_DATA_BACKTEST.md) · [Testing](docs/TESTING.md) ·
 [Build and release](docs/BUILD_AND_RELEASE.md) · [Troubleshooting](docs/TROUBLESHOOTING.md) ·
 [Windows validation checklist](docs/WINDOWS_VALIDATION.md) · [Audit](docs/AUDIT_2026-12-08.md) · [Decisions](docs/adr/README.md) · [Roadmap](docs/ROADMAP.md) · [Project status](docs/PROJECT_STATUS.md) ·
 [Changelog](CHANGELOG.md) · [License](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md)

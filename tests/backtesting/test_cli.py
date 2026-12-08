@@ -151,7 +151,8 @@ def test_bad_input_fails_with_exit_code_2_and_a_clear_message(
     needle: str,  # type: ignore[no-untyped-def]
 ) -> None:
     code, out, err = run(capsys, "--csv", str(make(tmp_path)))
-    assert code == 2 and out == "" and needle in err and err.startswith(("error:", "\nerror:"))
+    assert code == 2 and out == "" and needle in err
+    assert err.rstrip().splitlines()[-1].startswith("error:")  # data warnings may come first
 
 
 def _write(path: Path, text: str) -> Path:
@@ -174,5 +175,5 @@ def test_parser_requires_a_csv_and_has_sane_defaults() -> None:
     with pytest.raises(SystemExit):
         parser.parse_args([])
     args = parser.parse_args(["--csv", "x.csv"])
-    assert args.symbol == "EURUSD" and args.store is False and args.quiet is False
+    assert args.symbol is None and args.store is False and args.quiet is False  # EURUSD if unset
     assert args.payout is None and args.spread_mode is None and args.surrogates is None

@@ -55,6 +55,13 @@ It never places orders and never talks to a broker or trading platform.
 - The server-clock estimator no longer treats the first tick it reads as fresh evidence, so stale ticks at
   start-up can no longer "verify" a wrong server offset.
 
+- A CSV row whose volume or spread cell is empty or unreadable no longer makes the whole file fail with an
+  unrelated error: the row keeps its prices, the cell becomes 0 and the number of such rows is reported. A
+  damaged or binary file gives a clear message instead of a traceback; blank lines before a tab-separated
+  header no longer defeat the delimiter guess; report files of a symbol label containing a dot keep their
+  whole name, and labels cannot leave the output folder; with `--max-bars` the report describes the bars
+  actually evaluated, not the whole file.
+
 ### Changed (validation tooling)
 - The Windows build verifies the real build before zipping it: required parts (Qt platform plugins, the
   MetaTrader5 extension, NumPy, SciPy, licenses), a native self-check that demands the real `windows` Qt
@@ -76,6 +83,34 @@ It never places orders and never talks to a broker or trading platform.
 - **`docs/WINDOWS_VALIDATION.md`:** the owner's step-by-step checklist for a real Windows PC and terminal
   (download and checksum, native self-check, discovery, terminal reuse, five symbols, freshness and time
   convention, candle synchronisation, no-terminal message, reconnection, responsiveness, shutdown, a full day).
+
+### Changed (backtest tooling; audit findings F4, F5, F6, F10)
+- **Five instruments, one command:** `binary-bot-backtest --pair EURUSD=eurusd.csv --pair GBPUSD=gbpusd.csv ...`
+  runs one data set per instrument in isolation (one failing does not stop the others), writes a report per
+  instrument and one summary table with the raw and the corrected p-value, the failures, a pooled
+  out-of-sample line (indicative only) and a batch fingerprint.
+- **Multiple comparisons:** `--family-size N` (set automatically to the number of instruments) makes a CANDIDATE
+  EDGE need p < 0.05 / N. A candidate is also withdrawn, with the reasons listed, when walk-forward does not
+  confirm it or when the data had no usable spread.
+- **Spread-less data no longer loosens a backtest silently:** the report counts the bars with a recorded spread,
+  warns, labels the spread-sensitivity row *not measurable*, and `--assumed-spread-points X` supplies an
+  explicit, reported assumption that behaves exactly like data that recorded X. The settlement model is
+  unchanged.
+- **Provenance and reproducibility:** every report records the software, Python, NumPy and SciPy versions, the
+  data file's name, size and SHA-256, the evaluated window and a hash of its candles, the settings that matter
+  and their hash, the configuration hash and a result fingerprint (report schema 2). The same inputs and seed
+  give the same fingerprint in separate processes (tested, and measured on a five-instrument batch).
+- **Live-window parity check:** `--parity-checks` decides sampled bars from the whole history (as the backtest
+  does) and from the last 2,000 candles only (as the application does) and reports the differences that would
+  have changed a published signal.
+- **`--check-data`:** reads and describes the files (period as written, gaps, price step, spread coverage, file
+  hash) without running anything.
+- **The CSV loader streams** into typed arrays: about 50 to 100 bytes per row instead of 800 to 1,000 (four
+  years of M1 are read with about 70 MB), reads UTF-16 files with a byte-order mark and one date parse per row.
+- **`docs/REAL_DATA_BACKTEST.md`:** the owner's step-by-step guide for a backtest on real data (installation,
+  getting M1 exports, checking them, deciding the assumptions beforehand, running, reading the reports,
+  what each verdict does and does not allow, a record sheet). `--symbol` of `--csv` now defaults to EURUSD when
+  omitted (unchanged behaviour); it is refused together with `--pair`.
 
 ### Known limitations
 - **Never run against a real MetaTrader 5 terminal.** All MT5 behaviour was developed against test doubles;
