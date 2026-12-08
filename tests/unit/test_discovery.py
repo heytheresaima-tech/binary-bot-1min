@@ -1,6 +1,12 @@
 from __future__ import annotations
 
+import shutil
+import subprocess
+import sys
+import time
 from pathlib import Path
+
+import pytest
 
 from binary_bot.infrastructure.mt5.discovery import (
     DiscoveryResult,
@@ -124,3 +130,45 @@ def test_probe_failures_never_break_discovery(tmp_path: Path) -> None:
 def test_real_probes_are_safe_on_any_platform() -> None:
     assert isinstance(PsutilProcessLister().terminals(), list)
     assert isinstance(WinRegistryReader().install_locations(), list)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="copies a POSIX executable")
+def test_the_real_process_lister_finds_a_running_process_named_like_the_terminal(
+    tmp_path: Path,
+) -> None:
+    sleeper = shutil.which("sleep")
+    if sleeper is None:
+        pytest.skip("no sleep executable to copy")
+    fake = tmp_path / "terminal64.exe"
+    shutil.copy(sleeper, fake)
+    fake.chmod(0o755)
+    process = subprocess.Popen([str(fake), "30"])
+    try:
+        deadline = time.monotonic() + 10
+        found: list[tuple[int, str]] = []
+        while not found and time.monotonic() < deadline:
+            found = [
+                (pid, exe) for pid, exe in PsutilProcessLister().terminals() if pid == process.pid
+            ]
+            time.sleep(0.05)
+        assert found, "the running process was not listed"
+        assert Path(found[0][1]).name == "terminal64.exe"
+    finally:
+        process.kill()
+        process.wait(timeout=10)
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="the Windows registry exists only on Windows")
+def test_the_real_registry_reader_finds_a_metatrader_uninstall_entry() -> None:
+    """Writes a temporary entry under HKCU (the current user's own hive) and removes it again."""
+    import winreg
+
+    key = r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\BinaryBotTestMetaTrader5"
+    location = r"C:\Broker Terminal 5"
+    with winreg.CreateKey(winreg.HKEY_CURRENT_USER, key) as entry:
+        winreg.SetValueEx(entry, "DisplayName", 0, winreg.REG_SZ, "MetaTrader 5 (test entry)")
+        winreg.SetValueEx(entry, "InstallLocation", 0, winreg.REG_SZ, location)
+    try:
+        assert location in WinRegistryReader().install_locations()
+    finally:
+        winreg.DeleteKey(winreg.HKEY_CURRENT_USER, key)
