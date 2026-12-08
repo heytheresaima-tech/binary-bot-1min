@@ -11,21 +11,22 @@ python scripts/check_no_secrets.py             # tracked files must not contain 
 
 The GUI tests run headless (`QT_QPA_PLATFORM=offscreen`, set by `tests/conftest.py`); on Linux the Qt
 runtime libraries `libegl1 libgl1 libxkbcommon0 libdbus-1-3 libfontconfig1 libglib2.0-0` must be installed.
-`pytest -m "not slow"` skips the seven long-running tests (a real-clock end-to-end run takes about 45 s).
+`pytest -m "not slow"` skips the eight long-running tests (a real-clock end-to-end run takes about 45 s).
 
 ## What is tested
 
-At the time of writing there are 799 tests (795 run by default, 4 opt-in):
+On 2026-12-08 there were 846 tests (842 run by default, 4 opt-in; `pytest --collect-only -q` gives the current
+numbers):
 
 | Area | Tests | What they cover |
 |---|---|---|
-| `tests/unit` | 195 | settings and validation, event bus, clocks and the server-offset estimator, candles, indicators and features (including causality), symbols, data quality, MT5 gateway, connection state machine, discovery logic, logging and redaction, the secret scanner, the package dependency rule, the license inventory |
+| `tests/unit` | 238 | settings and validation, event bus, clocks and the server-offset estimator, candles, indicators and features (including causality), symbols, data quality, MT5 gateway, connection state machine, discovery logic, logging and redaction, the secret scanner, the package dependency rule, the license inventory, the documentation links |
 | `tests/strategies` | 66 | each strategy on constructed scenarios in which the setup does and does not occur, the regime classifier, and properties that must hold for every strategy (determinism, causality, no exceptions on bad input) |
 | `tests/signal_engine` | 58 | every validation layer, scoring, conflict resolution, deduplication, late-signal rejection |
 | `tests/backtesting` | 113 | proxy settlement, simulator, metrics and intervals, partitions, walk-forward, surrogates, CSV import, the command-line tool |
 | `tests/integration` | 18 | SQLite: migrations, uniqueness, retention, repositories, concurrent access |
-| `tests/services` | 101 | the per-instrument monitor, scheduler, worker pool, runtime (reconnects, isolation, health, shutdown, thread bounds) against a scripted MetaTrader 5 double, plus one real-clock end-to-end test |
-| `tests/gui` | 244 | every page and widget driven the way a user does (clicks, typing, keyboard shortcuts, resizing), the event bridge, start-up and shutdown through `main.bootstrap`, the headless self-check, theme contrast |
+| `tests/services` | 103 | the per-instrument monitor, scheduler, worker pool, runtime (reconnects, isolation, health, shutdown, thread bounds) against a scripted MetaTrader 5 double, plus one real-clock end-to-end test |
+| `tests/gui` | 246 | every page and widget driven the way a user does (clicks, typing, keyboard shortcuts, resizing), the event bridge, start-up and shutdown through `main.bootstrap`, the headless self-check, theme contrast |
 | `tests/mt5_live` | 4 | read-only checks for a real terminal; skipped unless `--run-mt5-live`, never run in CI |
 
 ## How the tests are built

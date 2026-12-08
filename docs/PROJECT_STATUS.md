@@ -41,6 +41,7 @@ tools.
 | 7a | live services: monitors, scheduler, workers, health | `73ee9a2` | 527 | green |
 | 7 | PySide6 GUI, entry point, live-terminal checks | `c7b03f2` | 784 | one Ubuntu run failed on a race in the self-check, found and fixed later (see "Known issues") |
 | 9 (part) | packaging, workflows, license inventory, icon | `e701ebf` | 799 | green; Windows build green |
+| 8-9 | documentation, performance budget, fixes found by CI annotations | later commits of PR #1 | 846 | see "Known issues" |
 | 8 | integration and performance measurement | in this change | - | - |
 | 9 | documentation, release preparation | in this change | - | - |
 | 10 | final release | **not done** (see "Release readiness") | - | - |
