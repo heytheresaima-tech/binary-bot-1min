@@ -17,7 +17,13 @@ import pytest
 
 from binary_bot.application.event_bus import EventBus
 from binary_bot.configuration.settings import AppSettings, DataSettings, MarketSettings
-from binary_bot.core.enums import ConnectionState, EngineState, HealthStatus, InstrumentPhase
+from binary_bot.core.enums import (
+    ClockStatus,
+    ConnectionState,
+    EngineState,
+    HealthStatus,
+    InstrumentPhase,
+)
 from binary_bot.core.events import (
     AnalysisCompleted,
     ConnectionStateChanged,
@@ -37,7 +43,7 @@ from binary_bot.services.runtime import STARTUP_STEPS, EngineRuntime
 from fixtures.backtest_data import ar1_series
 from fixtures.clocks import ManualClock
 from fixtures.fake_mt5 import EXE, FakeDiscovery, FakeMt5Api, make_symbol, make_terminal
-from fixtures.live_feed import MONDAY, RealtimeFeed, ScriptedFeed
+from fixtures.live_feed import MONDAY, OFFSET, RealtimeFeed, ScriptedFeed
 
 _created: list[EngineRuntime] = []
 OWN_THREADS = ("bb-mt5", "bb-scheduler", "bb-health", "bb-analysis")
@@ -193,6 +199,39 @@ def test_a_full_boundary_cycle_runs_through_the_scheduler_and_the_worker_pool(db
         InstrumentPhase.NO_SIGNAL,
         InstrumentPhase.SIGNAL,
     )
+
+
+def test_the_runtime_exposes_clock_diagnostics_for_the_diagnostics_page(db: Database) -> None:
+    s = Setup(db)
+    before = s.runtime.clock_diagnostics()
+    assert before.status is ClockStatus.UNVERIFIED and before.server_offset_seconds is None
+    assert before.sample_count == 0 and not before.verified  # nothing measured yet
+    s.connect_and_bind()
+    s.warm_ticks()  # fresh ticks are what the offset is measured from
+    after = s.runtime.clock_diagnostics()
+    assert after.verified and after.status in {ClockStatus.VERIFIED, ClockStatus.DRIFT_WARNING}
+    assert after.server_offset_seconds == OFFSET and after.sample_count >= 5
+    assert after.local_utc.tzinfo is not None  # every timestamp is timezone-aware
+
+
+def test_candles_are_served_per_instrument_as_an_immutable_snapshot(db: Database) -> None:
+    s = Setup(db)
+    assert len(s.runtime.candles("EURUSD")) == 0  # nothing loaded before the first connection
+    assert len(s.runtime.candles("NOT-MONITORED")) == 0  # unknown symbols are empty, not an error
+    s.connect_and_bind()
+    shown = s.runtime.candles("EURUSD")
+    count = len(shown)
+    assert count > 600  # the closed history loaded for analysis
+    assert int(shown.time[-1]) < s.feeds[0].forming_open  # the forming candle is never exposed
+    s.warm_ticks()
+    s.next_minute()
+    s.runtime.scheduler.step()
+    s.drain()
+    grown = s.runtime.candles("EURUSD")
+    assert len(grown) == count + 1 and int(grown.time[-1]) == int(shown.time[-1]) + 60
+    assert (
+        len(shown) == count
+    )  # the snapshot handed out earlier did not change underneath its reader
 
 
 def test_one_unavailable_symbol_does_not_stop_the_others(db: Database) -> None:

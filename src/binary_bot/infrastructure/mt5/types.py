@@ -20,20 +20,6 @@ class TerminalStatus:
 
 
 @dataclass(frozen=True, slots=True)
-class RawSymbolInfo:
-    name: str
-    path: str
-    description: str
-    digits: int
-    point: float
-    base_currency: str
-    quote_currency: str
-    trade_mode: int
-    visible: bool
-    custom: bool = False
-
-
-@dataclass(frozen=True, slots=True)
 class RawTick:
     """MT5 tick. Times are broker SERVER time written as epoch seconds - not UTC."""
 

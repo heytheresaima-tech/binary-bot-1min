@@ -11,8 +11,9 @@ import time
 from datetime import UTC, datetime
 
 from binary_bot.core.enums import Timeframe
-from binary_bot.infrastructure.mt5.types import RawSymbolInfo, RawTick, TerminalStatus
+from binary_bot.infrastructure.mt5.types import RawTick, TerminalStatus
 from binary_bot.market.candles import CandleArrays
+from binary_bot.market.symbols import RawSymbolInfo
 from fixtures.backtest_data import ar1_series
 from fixtures.clocks import ManualClock
 from fixtures.fake_mt5 import FakeMt5Api, make_symbol, make_terminal

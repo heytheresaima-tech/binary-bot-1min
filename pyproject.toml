@@ -19,14 +19,13 @@ classifiers = [
     "Topic :: Office/Business :: Financial",
     "Typing :: Typed",
 ]
-# Production dependencies are pinned exactly; `uv.lock` pins the full transitive closure with hashes.
+# Production dependencies are pinned exactly; requirements/lock-*.txt pin the full transitive closure with hashes.
 dependencies = [
     "numpy==2.4.6",
     "scipy==1.17.1",
     "pydantic==2.14.4",
     "psutil==7.2.2",
     "PySide6-Essentials==6.12.1",
-    "pyqtgraph==0.14.0",
     # Official MetaQuotes package: Windows x64 wheels only. It is imported lazily and never required for tests.
     "MetaTrader5==5.0.6231; sys_platform == 'win32' and platform_machine == 'AMD64'",
 ]
@@ -92,10 +91,12 @@ ignore = [
 ]
 
 [tool.ruff.lint.per-file-ignores]
-"tests/**" = ["S101", "S311", "S105", "S106", "PT011", "N802", "N803", "N806", "E501", "T20"]
+"tests/**" = ["S101", "S311", "S105", "S106", "PT011", "N802", "N803", "N806", "E501", "T20", "S603"]
 "scripts/**" = ["T20", "S603", "S607"]
 "src/binary_bot/backtesting/cli.py" = ["T20"]
 "src/binary_bot/main.py" = ["T20"]
+# Qt overrides keep Qt's camelCase method names (paintEvent, resizeEvent, ...).
+"src/binary_bot/gui/**" = ["N802"]
 # SQL text is built only from constants/whitelisted identifiers; every value is a bound parameter.
 "src/binary_bot/infrastructure/database/repositories.py" = ["S608"]
 
@@ -111,7 +112,7 @@ mypy_path = "src"
 files = ["src/binary_bot"]
 
 [[tool.mypy.overrides]]
-module = ["MetaTrader5", "winreg", "pyqtgraph", "pyqtgraph.*"]
+module = ["MetaTrader5", "winreg"]
 ignore_missing_imports = true
 
 [[tool.mypy.overrides]]

@@ -252,6 +252,7 @@ def test_a_quiet_market_gives_no_signal_with_measured_timing(db: Database) -> No
     (completed,) = rig.of(AnalysisCompleted)
     assert isinstance(completed, AnalysisCompleted) and not completed.published
     assert completed.candle_open_server == rig.feed.forming_open  # target = the forming candle
+    assert completed.data_blocked is False and completed.direction is None
     assert completed.headline.startswith("NO SIGNAL")
     assert completed.regime_detail.startswith(completed.regime_label)
     assert completed.regime_score is not None and 0.0 <= completed.regime_score <= 1.0
@@ -308,6 +309,29 @@ def test_a_signal_is_stored_before_it_is_published_and_only_once(db: Database) -
     assert len(CandidateRepository(db).recent()) == 1  # diagnostics are kept too
     assert "CALL" in rig.monitor.snapshot().last_signal
     assert rig.monitor.snapshot().analysis_state == InstrumentPhase.SIGNAL
+
+
+def test_a_published_analysis_reports_the_direction_and_score_of_the_signal_it_produced(
+    db: Database,
+) -> None:
+    """The GUI colours the instrument card from the analysis event: it must match the stored signal."""
+    rig = make_rig(db, settings=permissive_settings(), runner=stub_runner(make_stub(TC, PUT, 0.9)))
+    report = rig.analyse()
+    assert report.published and report.signal is not None
+    (completed,) = rig.of(AnalysisCompleted)
+    assert isinstance(completed, AnalysisCompleted) and completed.published
+    assert completed.direction is Direction.PUT is report.signal.direction
+    assert completed.quality_score == report.signal.signal_quality_score
+    assert completed.quality_score is not None and 0.0 <= completed.quality_score <= 1.0
+    assert completed.data_blocked is False and completed.headline.startswith("PUT  quality")
+
+
+def test_a_rejected_candidate_never_reports_a_direction_or_a_score(db: Database) -> None:
+    rig = make_rig(db, settings=permissive_settings(), runner=stub_runner(make_stub(TC, CALL, 0.9)))
+    rig.analyse(latency_s=7.0)  # too late to publish: the candidate is kept, the signal is not
+    (completed,) = rig.of(AnalysisCompleted)
+    assert isinstance(completed, AnalysisCompleted) and not completed.published
+    assert completed.direction is None and completed.quality_score is None
 
 
 def test_the_same_candle_can_never_be_signalled_twice(db: Database) -> None:
@@ -467,6 +491,8 @@ def test_a_data_gap_blocks_the_analysis_at_layer_one(db: Database) -> None:
     )
     assert snap.data_status is DataQualityStatus.GAP_DETECTED
     assert not rig.of(SignalPublished)
+    (completed,) = rig.of(AnalysisCompleted)
+    assert isinstance(completed, AnalysisCompleted) and completed.data_blocked is True
 
 
 def test_a_restated_last_candle_invalidates_that_analysis(db: Database) -> None:

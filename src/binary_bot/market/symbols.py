@@ -15,9 +15,23 @@ import re
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 
-from binary_bot.infrastructure.mt5.types import RawSymbolInfo
-
 _TRADE_MODE_DISABLED = 0
+
+
+@dataclass(frozen=True, slots=True)
+class RawSymbolInfo:
+    """A broker's specification of one symbol, as the terminal reports it (plain data)."""
+
+    name: str
+    path: str
+    description: str
+    digits: int
+    point: float
+    base_currency: str
+    quote_currency: str
+    trade_mode: int
+    visible: bool
+    custom: bool = False
 
 
 @dataclass(frozen=True, slots=True)

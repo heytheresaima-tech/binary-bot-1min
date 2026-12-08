@@ -21,8 +21,9 @@ from binary_bot.infrastructure.mt5.discovery import (
     TerminalCandidate,
     TerminalDiscovery,
 )
-from binary_bot.infrastructure.mt5.types import RawSymbolInfo, RawTick, TerminalStatus
+from binary_bot.infrastructure.mt5.types import RawTick, TerminalStatus
 from binary_bot.market.candles import CandleArrays
+from binary_bot.market.symbols import RawSymbolInfo
 
 
 def make_symbol(

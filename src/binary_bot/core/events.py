@@ -9,6 +9,7 @@ from binary_bot.core.clock import ClockDiagnostics
 from binary_bot.core.enums import (
     ConnectionState,
     DataQualityStatus,
+    Direction,
     EngineState,
     HealthStatus,
 )
@@ -74,6 +75,9 @@ class AnalysisCompleted(Event):
     note: str = ""
     #: one line for the instrument card ("NO SIGNAL: ..." or the signal summary)
     headline: str = ""
+    direction: Direction | None = None  # set only when a signal was published
+    data_blocked: bool = False  # layer 1 refused the data, so no strategy was consulted
+    quality_score: float | None = None
     regime_detail: str = ""
     regime_score: float | None = None
     regime_reasons: tuple[str, ...] = ()

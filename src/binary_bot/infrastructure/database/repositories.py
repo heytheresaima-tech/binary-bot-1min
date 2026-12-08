@@ -38,6 +38,8 @@ class SignalQuery:
     since: datetime | None = None
     until: datetime | None = None
     text: str | None = None
+    #: "PENDING" (no settled outcome yet) or an OutcomeResult value (WIN, LOSS, TIE, UNRESOLVED)
+    outcome: str | None = None
     sort_by: SortColumn = "generated_at_utc"
     descending: bool = True
     limit: int = 500
@@ -197,6 +199,17 @@ class SignalRepository:
         if q.until:
             clauses.append("generated_at_utc < ?")
             params.append(q.until.astimezone(UTC).isoformat())
+        if q.outcome:
+            if q.outcome.upper() == "PENDING":
+                clauses.append(
+                    "NOT EXISTS (SELECT 1 FROM signal_outcomes o WHERE o.signal_id = signals.signal_id)"
+                )
+            else:
+                clauses.append(
+                    "EXISTS (SELECT 1 FROM signal_outcomes o "
+                    "WHERE o.signal_id = signals.signal_id AND o.result = ?)"
+                )
+                params.append(q.outcome.upper())
         if q.text:
             like = f"%{q.text.strip().lower()}%"
             clauses.append(

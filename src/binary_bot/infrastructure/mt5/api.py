@@ -26,11 +26,11 @@ from binary_bot.core.enums import Timeframe
 from binary_bot.core.exceptions import MT5ConnectionError, MT5NotAvailableError
 from binary_bot.infrastructure.mt5.types import (
     CallStats,
-    RawSymbolInfo,
     RawTick,
     TerminalStatus,
 )
 from binary_bot.market.candles import CandleArrays
+from binary_bot.market.symbols import RawSymbolInfo
 
 
 class Mt5Api(Protocol):
@@ -88,31 +88,40 @@ class RealMt5Api:
     """Adapter over the ``MetaTrader5`` module (or an API-compatible object for tests)."""
 
     def __init__(self, module: ModuleType | Any | None = None) -> None:
-        if module is None:
+        # The module is resolved on first use, so building the adapter never fails: an unsupported
+        # system shows up as a clear connection error from ``initialize`` instead of a crash.
+        self._module: Any = module
+
+    @property
+    def _mt5(self) -> Any:
+        if self._module is None:
             if not mt5_package_supported():
                 raise MT5NotAvailableError(
                     "The MetaTrader5 Python package only supports 64-bit Windows; "
                     f"this system is {sys.platform}."
                 )
             try:
-                module = importlib.import_module("MetaTrader5")
+                self._module = importlib.import_module("MetaTrader5")
             except ImportError as exc:  # pragma: no cover - depends on the host
                 raise MT5NotAvailableError(
                     "The 'MetaTrader5' package is not installed. Reinstall the application."
                 ) from exc
-        self._mt5: Any = module
+        return self._module
 
     def initialize(self, path: str | None, *, timeout_ms: int) -> bool:
+        mt5 = self._mt5  # may raise MT5NotAvailableError, which must not be disguised below
         try:
             if path:
-                return bool(self._mt5.initialize(path, timeout=timeout_ms))
-            return bool(self._mt5.initialize(timeout=timeout_ms))
+                return bool(mt5.initialize(path, timeout=timeout_ms))
+            return bool(mt5.initialize(timeout=timeout_ms))
         except Exception as exc:
             raise MT5ConnectionError(f"MT5 initialize raised {type(exc).__name__}: {exc}") from exc
 
     def shutdown(self) -> None:
+        if self._module is None:
+            return  # never initialised: nothing to release
         try:
-            self._mt5.shutdown()
+            self._module.shutdown()
         except Exception as exc:
             raise MT5ConnectionError(f"MT5 shutdown raised {type(exc).__name__}: {exc}") from exc
 
@@ -173,8 +182,9 @@ class RealMt5Api:
         return CandleArrays.from_records(np.asarray(raw))
 
     def _call(self, func: str, *args: Any) -> Any:
+        mt5 = self._mt5  # may raise MT5NotAvailableError, which must not be disguised below
         try:
-            return getattr(self._mt5, func)(*args)
+            return getattr(mt5, func)(*args)
         except Exception as exc:
             raise MT5ConnectionError(f"MT5 {func} raised {type(exc).__name__}: {exc}") from exc
 

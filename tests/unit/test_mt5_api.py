@@ -36,8 +36,12 @@ DTYPE = [
 def test_real_api_refuses_unsupported_platforms_without_importing() -> None:
     if mt5_package_supported():
         pytest.skip("running on Windows x64")
+    api = RealMt5Api()  # building the adapter is harmless; the first real call reports the problem
+    api.shutdown()  # nothing was initialised, so there is nothing to release
     with pytest.raises(MT5NotAvailableError, match="64-bit Windows"):
-        RealMt5Api()
+        api.initialize(None, timeout_ms=1000)
+    with pytest.raises(MT5NotAvailableError, match="64-bit Windows"):
+        api.terminal_info()  # every other call refuses the same way (not disguised as a link error)
 
 
 def test_initialize_passes_path_and_timeout_but_never_credentials() -> None:

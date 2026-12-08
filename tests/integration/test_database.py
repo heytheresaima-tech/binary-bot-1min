@@ -247,6 +247,28 @@ def test_candidates_keep_rejections_and_ignore_duplicates(db: Database) -> None:
     assert repo.insert_many([]) == 0
 
 
+def test_signals_can_be_filtered_by_outcome(db: Database) -> None:
+    repo = SignalRepository(db)
+    won = make_signal(target_server=1_800_000_060)
+    lost = make_signal(target_server=1_800_000_120, direction=Direction.PUT)
+    pending = make_signal(target_server=1_800_000_180)
+    for sig in (won, lost, pending):
+        repo.insert(sig)
+    repo.save_outcome(SignalOutcome(won.signal_id, OutcomeResult.WIN, 1.0, 1.1, T0, "proxy-v1"))
+    repo.save_outcome(SignalOutcome(lost.signal_id, OutcomeResult.LOSS, 1.0, 0.9, T0, "proxy-v1"))
+
+    def ids(outcome: str) -> set[str]:
+        return {s.signal_id for s in repo.query(SignalQuery(outcome=outcome))}
+
+    assert ids("WIN") == {won.signal_id}
+    assert ids("loss") == {lost.signal_id}
+    assert ids("PENDING") == {pending.signal_id}
+    assert ids("TIE") == set()
+    assert repo.count(SignalQuery(outcome="PENDING")) == 1
+    assert repo.count(SignalQuery(outcome="WIN", direction=Direction.PUT)) == 0  # filters combine
+    assert repo.count(SignalQuery()) == 3
+
+
 def test_candidate_queries_filter_by_symbol_and_summarise_rejections(db: Database) -> None:
     repo = CandidateRepository(db)
     repo.insert_many(

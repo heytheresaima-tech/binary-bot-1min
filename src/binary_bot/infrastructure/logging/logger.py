@@ -114,10 +114,7 @@ def configure_logging(settings: LoggingSettings, log_dir: Path) -> logging.Logge
     logger = logging.getLogger(ROOT_LOGGER_NAME)
     logger.setLevel(getattr(logging, settings.level))
     logger.propagate = False
-    for handler in list(logger.handlers):
-        if getattr(handler, _HANDLER_TAG, False):
-            logger.removeHandler(handler)
-            handler.close()
+    shutdown_logging()
 
     log_dir.mkdir(parents=True, exist_ok=True)
     file_handler = TimedRotatingFileHandler(
@@ -137,6 +134,19 @@ def configure_logging(settings: LoggingSettings, log_dir: Path) -> logging.Logge
         setattr(handler, _HANDLER_TAG, True)
         logger.addHandler(handler)
     return logger
+
+
+def shutdown_logging() -> None:
+    """Close and detach the application's log handlers (releases the log file, e.g. for deletion).
+
+    Records logged afterwards propagate to the root logger again instead of vanishing.
+    """
+    logger = logging.getLogger(ROOT_LOGGER_NAME)
+    for handler in list(logger.handlers):
+        if getattr(handler, _HANDLER_TAG, False):
+            logger.removeHandler(handler)
+            handler.close()
+    logger.propagate = True
 
 
 def get_logger(name: str) -> logging.Logger:

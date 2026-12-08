@@ -30,7 +30,7 @@ import psutil
 
 from binary_bot.application.event_bus import EventBus
 from binary_bot.configuration.settings import AppSettings
-from binary_bot.core.clock import Clock, ServerClock
+from binary_bot.core.clock import Clock, ClockDiagnostics, ServerClock
 from binary_bot.core.enums import ConnectionState, EngineState, HealthStatus
 from binary_bot.core.events import (
     AnalysisCompleted,
@@ -53,6 +53,7 @@ from binary_bot.infrastructure.mt5.api import Mt5Api, Mt5Gateway
 from binary_bot.infrastructure.mt5.connection import ConnectionSnapshot, Mt5ConnectionManager
 from binary_bot.infrastructure.mt5.discovery import TerminalDiscovery
 from binary_bot.infrastructure.mt5.market_data import MarketDataClient
+from binary_bot.market.candles import CandleArrays
 from binary_bot.services.instrument import InstrumentMonitor
 from binary_bot.services.ledger import PublishGuard
 from binary_bot.services.scheduler import CycleScheduler
@@ -224,6 +225,14 @@ class EngineRuntime:
 
     def instrument_snapshots(self) -> dict[str, InstrumentSnapshot]:
         return {symbol: m.snapshot() for symbol, m in self._monitors.items()}
+
+    def clock_diagnostics(self) -> ClockDiagnostics:
+        return self.server_clock.diagnostics()
+
+    def candles(self, symbol: str) -> CandleArrays:
+        """Closed M1 candles of one instrument (an immutable snapshot, safe to read from any thread)."""
+        monitor = self._monitors.get(symbol)
+        return CandleArrays.empty() if monitor is None else monitor.candles()
 
     def retry_connection(self) -> None:
         """User action: leave the ERROR state now instead of waiting for the next automatic retry."""
