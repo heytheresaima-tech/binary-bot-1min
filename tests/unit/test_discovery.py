@@ -138,9 +138,7 @@ def test_the_real_process_lister_finds_a_running_process_named_like_the_terminal
     """A real process whose executable is called terminal64.exe (a symlink to this interpreter)."""
     fake = tmp_path / "terminal64.exe"
     fake.symlink_to(sys.executable)
-    process = subprocess.Popen(
-        [str(fake), "-c", "import time; time.sleep(30)"]
-    )
+    process = subprocess.Popen([str(fake), "-c", "import time; time.sleep(30)"])
     try:
         deadline = time.monotonic() + 10
         found: list[tuple[int, str]] = []
