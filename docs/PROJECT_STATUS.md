@@ -10,6 +10,12 @@ MetaTrader 5 terminal and no real-market backtest exists. The license is Apache-
 Release exists. They will run the live-terminal checks and a real-data backtest first and then tag
 `v0.1.0-rc.1` themselves ([BUILD_AND_RELEASE.md](BUILD_AND_RELEASE.md)).
 
+**Engineering audit (2026-12-08):** [AUDIT_2026-12-08.md](AUDIT_2026-12-08.md) lists 16 findings with
+evidence and status. The audit found, among others, that the `MetaTrader5` package very probably holds the
+Python GIL during every call (so a long call can stall the window), that a failed first history load left an
+instrument dead until a reconnect, and that a spread-less CSV export silently loosens a backtest. The fixes
+are delivered as separate pull requests; the audit document is the authority on what is fixed and what is open.
+
 ## What is verified, and how
 
 | Claim | Evidence | Where it is *not* verified |
@@ -149,6 +155,10 @@ until they have run the checks in the roadmap.
   in TESTING.md) has not recurred in 8 further runs of the GUI suite under CPU contention, but its cause is
   not proven; a related, reproducible hazard (a Python-owned widget collected on a worker thread crashes Qt)
   was fixed in the test fixtures.
+* **Open audit findings** (see [AUDIT_2026-12-08.md](AUDIT_2026-12-08.md)): the MT5 calls hold the GIL (F1),
+  the self-check does not exercise the real Windows Qt platform (F3), backtest reports lack provenance and a
+  five-pair view (F4), a spread-less export silently loosens a backtest (F5), the CSV loader is memory hungry
+  (F6), `tests/mt5_live` is too thin (F8), there is no diagnostics export (F9).
 * The copyright line in `NOTICE` is the owner's GitHub account name. If a legal name or a company should
   appear instead, that is a one-line change (ADR 0010).
 * Two parts of the release workflow have never run: the trigger on a pushed tag and the `gh release create`

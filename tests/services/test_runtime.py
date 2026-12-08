@@ -331,6 +331,124 @@ def test_when_no_symbol_is_listed_binding_is_retried_later(db: Database) -> None
     assert s.runtime._bound
 
 
+# ---------------------------------------------------------------------------- late binding / retries
+
+
+def _gbp_setup(db: Database) -> Setup:
+    return multi_symbol_setup(db, ("EURUSD", "GBPUSD"))
+
+
+def test_an_instrument_whose_first_history_download_fails_recovers_without_a_reconnect(
+    db: Database,
+) -> None:
+    """Right after Market Watch gains a symbol the terminal may still be syncing its history."""
+    s = _gbp_setup(db)
+    s.pretend_started()
+    gbp_history = s.api.rates["GBPUSDm"]
+    s.api.rates["GBPUSDm"] = None  # no candles yet
+    s.connect_and_bind()
+    monitors = s.runtime.monitors
+    assert monitors["EURUSD"].is_ready() and not monitors["GBPUSD"].is_ready()
+    assert s.runtime._bound  # EURUSD works, so the engine runs
+    s.api.rates["GBPUSDm"] = gbp_history  # the terminal finished syncing
+
+    s.runtime._sync_bindings()  # too early: the first retry is not due yet
+    assert not monitors["GBPUSD"].is_ready()
+    s.clock.advance(6.0)
+    s.runtime._sync_bindings()
+    assert monitors["GBPUSD"].is_ready() and monitors["GBPUSD"].stored_candles == 900
+    assert monitors["GBPUSD"].snapshot().health is HealthStatus.OK
+    assert s.runtime._compute_state() is EngineState.RUNNING  # nothing degraded any more
+    assert "GBPUSD" not in s.runtime._retry_at and "GBPUSD" not in s.runtime._retry_attempts
+
+
+def test_losing_the_terminal_forgets_the_retry_schedule_because_a_full_rebind_follows(
+    db: Database,
+) -> None:
+    s = _gbp_setup(db)
+    s.pretend_started()
+    s.api.rates["GBPUSDm"] = None
+    s.connect_and_bind()
+    for _ in range(12):  # a few failed retries build up the back-off
+        s.clock.advance(1.0)
+        s.runtime._sync_bindings()
+    assert s.runtime._retry_attempts.get("GBPUSD", 0) >= 2
+    s.runtime._unbind("test: connection lost")
+    assert s.runtime._retry_attempts == {} and s.runtime._retry_at == {}
+
+
+def test_a_symbol_missing_from_an_incomplete_symbol_list_is_bound_when_it_appears(
+    db: Database,
+) -> None:
+    s = _gbp_setup(db)
+    s.pretend_started()
+    complete = list(s.api.symbol_list)
+    s.api.symbol_list = [x for x in complete if x.name != "GBPUSDm"]  # list still loading
+    s.connect_and_bind()
+    assert not s.runtime.monitors["GBPUSD"].is_ready()
+    s.api.symbol_list = complete
+    s.clock.advance(6.0)
+    s.runtime._sync_bindings()
+    gbp = s.runtime.monitors["GBPUSD"]
+    assert gbp.is_ready() and gbp.broker_symbol == "GBPUSDm"
+
+
+def test_retries_back_off_and_stay_bounded(db: Database) -> None:
+    s = _gbp_setup(db)
+    s.pretend_started()
+    attempts: list[float] = []
+    real = s.api.rates_from_pos
+
+    def failing(name, timeframe, start_pos, count):  # type: ignore[no-untyped-def]
+        if name == "GBPUSDm":
+            attempts.append(s.clock.monotonic() - start)
+            return None
+        return real(name, timeframe, start_pos, count)
+
+    s.api.rates_from_pos = failing  # type: ignore[method-assign]
+    start = s.clock.monotonic()
+    s.connect_and_bind()
+    for _ in range(300):
+        s.clock.advance(1.0)
+        s.runtime._sync_bindings()
+    # initial attempt, then +5, +10, +20, +40 and from there every 60 s (never faster, never stops)
+    assert [round(t) for t in attempts] == [0, 5, 15, 35, 75, 135, 195, 255]
+
+
+def test_the_retry_never_disturbs_instruments_that_already_work(db: Database) -> None:
+    s = _gbp_setup(db)
+    s.pretend_started()
+    s.api.rates["GBPUSDm"] = None
+    s.connect_and_bind()
+    eur = s.runtime.monitors["EURUSD"]
+    loads: list[str] = []
+    real_load = eur.load_history
+    eur.load_history = lambda: (loads.append("EURUSD"), real_load())[1]  # type: ignore[method-assign]
+    before = eur.stored_candles
+    for _ in range(40):
+        s.clock.advance(1.0)
+        s.runtime._sync_bindings()
+    assert loads == [] and eur.stored_candles == before and eur.is_ready()
+
+
+def test_a_recovered_instrument_takes_part_in_the_next_boundary(db: Database) -> None:
+    s = _gbp_setup(db)
+    s.pretend_started()
+    gbp_history = s.api.rates["GBPUSDm"]
+    s.api.rates["GBPUSDm"] = None
+    s.connect_and_bind()
+    s.api.rates["GBPUSDm"] = gbp_history
+    s.clock.advance(6.0)
+    s.runtime._sync_bindings()
+    assert s.runtime.monitors["GBPUSD"].is_ready()
+    s.warm_ticks()
+    s.next_minute()
+    s.runtime.scheduler.step()
+    s.drain()
+    done = {e.symbol for e in s.of(AnalysisCompleted) if isinstance(e, AnalysisCompleted)}
+    assert done == {"EURUSD", "GBPUSD"}
+
+
 # ---------------------------------------------------------------------------- reconnects
 
 

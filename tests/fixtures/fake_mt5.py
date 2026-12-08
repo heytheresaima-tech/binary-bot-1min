@@ -61,6 +61,7 @@ class FakeDiscovery(TerminalDiscovery):
     def __init__(self, installed: list[str], running: list[tuple[int, str]] | None = None) -> None:
         self.installed = installed
         self.running = running or []
+        self.unreadable: list[int] = []  # terminal64.exe processes whose path cannot be read
         self.manual_seen: list[str | None] = []
 
     def running_terminals(self) -> list[TerminalCandidate]:
@@ -88,7 +89,7 @@ class FakeDiscovery(TerminalDiscovery):
             if all(p != c.path for c in cands)
         ]
         running = tuple(c for c in cands if c.running_pid is not None)
-        return DiscoveryResult(tuple(cands), running, manual_error)
+        return DiscoveryResult(tuple(cands), running, manual_error, tuple(self.unreadable))
 
 
 @dataclass

@@ -101,7 +101,7 @@ Documentation: [Architecture](docs/ARCHITECTURE.md) · [Strategies](docs/STRATEG
 [Signal engine](docs/SIGNAL_ENGINE.md) · [MT5 integration](docs/MT5_INTEGRATION.md) ·
 [Backtesting](docs/BACKTESTING.md) · [Testing](docs/TESTING.md) ·
 [Build and release](docs/BUILD_AND_RELEASE.md) · [Troubleshooting](docs/TROUBLESHOOTING.md) ·
-[Decisions](docs/adr/README.md) · [Roadmap](docs/ROADMAP.md) · [Project status](docs/PROJECT_STATUS.md) ·
+[Audit](docs/AUDIT_2026-12-08.md) · [Decisions](docs/adr/README.md) · [Roadmap](docs/ROADMAP.md) · [Project status](docs/PROJECT_STATUS.md) ·
 [Changelog](CHANGELOG.md) · [License](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md)
 
 ## License

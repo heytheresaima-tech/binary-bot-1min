@@ -9,7 +9,8 @@ Start-up order (each step is reported to the window as it completes):
 5. build the analysis engine, the event bus and the window
 6. start the engine, which connects to MetaTrader 5 in the background
 
-The window appears before MetaTrader 5 is contacted, so the interface never waits on the terminal.
+The window appears before MetaTrader 5 is contacted. Caveat (docs/AUDIT_2026-12-08.md, finding F1): the
+MetaTrader5 package very probably holds the GIL during its calls, so a long call can still stall the window.
 Shut-down is the reverse: stop the scheduler, drain the workers, disconnect MT5, close the database.
 """
 

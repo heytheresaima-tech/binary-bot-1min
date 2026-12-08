@@ -52,6 +52,14 @@ Assumptions that cannot be reproduced offline are reported with the result: the 
 verified with zero offset (the timing gate is a live-only protection), the decision latency is a configured
 constant, and the next minute is assumed to open on time.
 
+**What `--latency-ms` does and does not do.** It is the simulated delay between the target candle opening and
+the engine's decision, and it only decides whether the publication gate (`max_publication_latency_ms`, default
+3000 ms) would have rejected the signal as late: with 0 ms and with 2500 ms the signals, entries and outcomes are
+identical, and above 3000 ms no signal survives. It does **not** move the entry price (M1 candles contain no
+intra-minute path, so the price a person gets some seconds after the open cannot be reconstructed). To model a
+worse entry, use `--slippage-points`. This is pinned by a test
+(`test_simulated_latency_only_feeds_the_lateness_gate_and_never_moves_the_entry_price`).
+
 ## Splits, selection and diagnostics
 
 * **Partitions:** train, validation and out-of-sample (default 50 % / 25 % / the rest) with an embargo of 60
@@ -91,4 +99,5 @@ Analytics -> *Live results (forward, proxy)*. They are never mixed with stored b
 
 No compatibility claim is made. A comparison would need an independently collected data set of platform
 results next to the matching MT5 candles; none exists here. If you collect one, the `settlement` settings are
-the place to express what you observe (spread handling, entry latency via `--latency-ms`, tie rule).
+the place to express what you observe (spread handling via `--spread-mode` / `--fixed-spread-points`, a worse
+entry price via `--slippage-points`, the tie rule via `--tie-rule`).

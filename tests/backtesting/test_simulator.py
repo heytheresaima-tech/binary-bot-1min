@@ -237,3 +237,28 @@ def test_directions_are_never_forced(base) -> None:  # type: ignore[no-untyped-d
     assert (
         len(res.trades) / res.summary.bars_evaluated < 0.15
     )  # selective: nowhere near one per minute
+
+
+# ---------------------------------------------------------------------------- what "latency" does
+
+
+def _run_with_latency(latency_ms: int) -> tuple[tuple[object, ...], int]:
+    sim = BacktestSimulator(SETTINGS, SimulationParams(1e-5, latency_ms, 0.55))
+    result = sim.run(SERIES)
+    trades = tuple(
+        (t.index, t.direction, t.outcome, t.entry, t.expiry, t.net_move_points)
+        for t in result.trades
+    )
+    return trades, len(result.trades)
+
+
+def test_simulated_latency_only_feeds_the_lateness_gate_and_never_moves_the_entry_price() -> None:
+    """The docs once said entry latency could be expressed with --latency-ms. It cannot: the proxy
+    enters at the target candle's open whatever the latency is; the latency only decides whether the
+    engine's publication gate (default limit 3000 ms) would have rejected the signal as late."""
+    fast, n_fast = _run_with_latency(0)
+    slow_but_in_time, n_slow = _run_with_latency(2500)
+    assert n_fast > 0, "the series must produce signals for this test to mean anything"
+    assert n_slow == n_fast and fast == slow_but_in_time  # same signals, entries and outcomes
+    too_late, n_late = _run_with_latency(3500)  # past the 3000 ms limit: every signal is rejected
+    assert n_late == 0 and too_late == ()

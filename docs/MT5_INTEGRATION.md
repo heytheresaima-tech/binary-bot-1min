@@ -23,7 +23,10 @@ analyses nothing.
 `infrastructure/mt5/discovery.py` looks, in this order, and never launches anything while looking:
 
 1. the manual path from Settings (validated, never silently replaced by another);
-2. a terminal that is already running (reused, which is what prevents a second copy);
+2. a terminal that is already running (reused, which is what prevents a second copy). A `terminal64.exe`
+   process whose path Windows will not reveal (typically a terminal started as administrator) is counted too:
+   nothing is launched while one exists, and the connection shows the error `terminal_path_unreadable`
+   unless a path is set in Settings;
 3. the Windows registry (uninstall entries of MetaQuotes and broker-branded installers);
 4. `%APPDATA%\MetaQuotes\Terminal\<hash>\origin.txt`, which records the install folder;
 5. common installation folders.
@@ -95,7 +98,14 @@ Windows. These points have **not** been observed on a real terminal and are the 
 * the measured server offset around a daylight-saving change;
 * how many bars `copy_rates_from_pos` really returns for your account and terminal settings;
 * symbol mapping for brokers with unusual naming;
-* behaviour when the terminal is closed, restarted or loses its connection while the application runs.
+* behaviour when the terminal is closed, restarted or loses its connection while the application runs;
+* **how long a call blocks the window:** the compiled core of the `MetaTrader5` package imports no
+  GIL-release function (`scripts/inspect_mt5_package.py`), so every call very probably freezes all Python
+  threads, the window included, for as long as it blocks (about a millisecond for a tick, longer for a
+  terminal start, a reconnect or a first history download). See [the audit](AUDIT_2026-12-08.md), finding F1;
+* whether a normal process can attach to a terminal that runs as administrator (it very probably cannot);
+* whether `copy_rates_from_pos` returns nothing right after `symbol_select` (the application now retries an
+  instrument whose history is not ready, after 5 s, 10 s, 20 s, 40 s and then every 60 s).
 
 `tests/mt5_live/` holds read-only checks for exactly these points. They run only on Windows with a terminal
 and only when asked (`pytest tests/mt5_live --run-mt5-live`), never in CI, and they have **not** been run by

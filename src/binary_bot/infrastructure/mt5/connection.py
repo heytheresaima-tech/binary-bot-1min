@@ -200,6 +200,16 @@ class Mt5ConnectionManager:
         if result.manual_error and not result.candidates:
             return self._to_error("terminal_not_found", result.manual_error)
         manual = next((c for c in result.candidates if c.source == "manual"), None)
+        if result.unreadable_pids and not result.running and manual is None:
+            # A terminal IS running, but we cannot tell which installation it is. Guessing one and
+            # launching it would start a second copy next to the user's own terminal.
+            return self._to_error(
+                "terminal_path_unreadable",
+                "A MetaTrader 5 terminal is running, but Windows does not let this application read "
+                "where it is installed (it was probably started as administrator). Nothing was "
+                "launched, to avoid a second copy. Start both programs at the same privilege level "
+                "(both normal, or both as administrator), or set the terminal path in Settings.",
+            )
         chosen: TerminalCandidate | None = manual or (
             result.running[0] if result.running else result.best
         )
@@ -336,7 +346,8 @@ class Mt5ConnectionManager:
 
     def _to_error(self, reason: str, detail: str) -> float:
         self._set(ConnectionState.ERROR, reason, detail)
-        return _ERROR_RETRY_S if reason in {"terminal_not_found", "terminal_not_running"} else 60.0
+        retry_soon = {"terminal_not_found", "terminal_not_running", "terminal_path_unreadable"}
+        return _ERROR_RETRY_S if reason in retry_soon else 60.0
 
     # ------------------------------------------------------------------ shutdown
     def shutdown(self) -> None:
