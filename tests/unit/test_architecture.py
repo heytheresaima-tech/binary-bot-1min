@@ -24,6 +24,8 @@ ALLOWED: dict[str, set[str]] = {
     "strategies": {"configuration", "core", "market"},
     "signal_engine": {"configuration", "core", "market", "strategies"},
     "infrastructure": {"configuration", "core", "market"},
+    # Exportable reports: pure formatting and measurements; reads the plain data of the layers below.
+    "diagnostics": {"configuration", "core", "infrastructure", "market"},
     "backtesting": {
         "configuration",
         "core",

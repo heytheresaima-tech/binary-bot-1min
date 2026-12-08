@@ -110,6 +110,69 @@ def test_the_build_starts_the_built_executable_and_the_release_uses_exactly_its_
         assert name in bundle
 
 
+BUILD_VERIFICATION = (
+    "Add the license files to the bundle",
+    "Verify the bundle contents (Qt plugins, MetaTrader5, NumPy, SciPy, licenses)",
+    "Self-check the BUILT executable",
+    "Native self-check - the real Windows Qt platform plugin (qwindows.dll)",
+    "The bundle was not changed by running it",
+    "Zip, checksum and check the archive",
+)
+
+
+def test_the_build_verifies_the_bundle_before_zipping_it_and_proves_nothing_was_written() -> None:
+    build = load("windows-build")
+    names = [str(step.get("name", step.get("uses"))) for step in steps(build, "build")]
+    positions = [names.index(name) for name in BUILD_VERIFICATION]
+    assert positions == sorted(positions), (
+        "the archive must be made from the verified, unmodified bundle"
+    )
+    assert (
+        "--write-manifest bundle-before.json"
+        in step_named(build, "build", "Verify the bundle")["run"]
+    )
+    assert (
+        "--compare bundle-before.json"
+        in step_named(build, "build", "The bundle was not changed")["run"]
+    )
+
+
+def test_both_self_checks_start_the_executable_from_an_empty_working_folder() -> None:
+    build = load("windows-build")
+    for prefix in ("Self-check the BUILT executable", "Native self-check"):
+        script = str(step_named(build, "build", prefix)["run"])
+        assert "-WorkingDirectory $clean" in script
+        assert (
+            "Get-ChildItem -Force $clean" in script and "left files in its working folder" in script
+        )
+
+
+def test_the_native_self_check_demands_the_real_windows_platform_plugin() -> None:
+    script = str(step_named(load("windows-build"), "build", "Native self-check")["run"])
+    assert '"--self-check-platform", "native"' in script
+    assert '$result.checks.qt_platform -ne "windows"' in script
+    assert "self-check-native.json" in script
+
+
+def test_the_frozen_self_check_must_run_in_the_frozen_executable_with_data_outside_it() -> None:
+    script = str(
+        step_named(load("windows-build"), "build", "Self-check the BUILT executable")["run"]
+    )
+    assert "$result.checks.frozen" in script
+    assert "data_dir_outside_install_dir" in script
+
+
+def test_the_build_keeps_the_reports_it_produced_as_artifacts() -> None:
+    upload = step_named(load("windows-build"), "build", "Upload the build")
+    kept = str(upload["with"]["path"])
+    for name in ("self-check.json", "self-check-native.json", "bundle-inventory.json"):
+        assert name in kept
+
+
+def test_the_build_workflow_is_triggered_by_the_bundle_verifier() -> None:
+    assert "scripts/verify_bundle.py" in triggers(load("windows-build"))["push"]["paths"]
+
+
 def test_the_archive_is_made_and_checked_by_the_tested_script() -> None:
     build = load("windows-build")
     packaging = step_named(build, "build", "Zip, checksum and check the archive")

@@ -52,6 +52,18 @@ It never places orders and never talks to a broker or trading platform.
 - The documentation claimed `--latency-ms` models entry latency; it only drives the lateness gate (now
   documented and pinned by a test).
 - `python -m binary_bot` works; a silent weekend no longer writes one INFO log line per symbol per minute.
+- The server-clock estimator no longer treats the first tick it reads as fresh evidence, so stale ticks at
+  start-up can no longer "verify" a wrong server offset.
+
+### Changed (validation tooling)
+- The Windows build verifies the real build before zipping it: required parts (Qt platform plugins, the
+  MetaTrader5 extension, NumPy, SciPy, licenses), a native self-check that demands the real `windows` Qt
+  platform, both self-checks from an empty working folder, and proof that the program wrote nothing into its
+  own installation folder. `--self-check-platform native` and a richer, user-name-free self-check report.
+- `tests/mt5_live` was rewritten: attach-only (never launches a terminal), all five pairs, the time
+  convention, tick freshness, synchronisation, boundary timing, terminal reuse and a two-boundary engine run.
+  Its rules are unit-tested pure functions and the suite was rehearsed against a simulated terminal with
+  seven injected faults. A guard limits the application to read-only MetaTrader5 functions.
 
 ### Known limitations
 - **Never run against a real MetaTrader 5 terminal.** All MT5 behaviour was developed against test doubles;

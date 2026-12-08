@@ -15,19 +15,19 @@ runtime libraries `libegl1 libgl1 libxkbcommon0 libdbus-1-3 libfontconfig1 libgl
 
 ## What is tested
 
-On 2026-12-08 there were 910 tests (906 run by default, 4 opt-in; `pytest --collect-only -q` gives the current
+On 2026-12-08 there were 1048 tests (1030 run by default, 18 opt-in; `pytest --collect-only -q` gives the current
 numbers):
 
 | Area | Tests | What they cover |
 |---|---|---|
-| `tests/unit` | 292 | settings and validation, event bus, clocks and the server-offset estimator, candles, indicators and features (including causality), symbols, data quality, MT5 gateway, connection state machine, discovery logic, logging and redaction, the secret scanner, the package dependency rule, the license inventory, the documentation links, the GitHub Actions workflows (structure, SHA pinning, least privilege, the release gate and the shell logic of its steps), the release packaging script, the license files, the MT5-binary inspection tool, and `python -m binary_bot` |
+| `tests/unit` | 403 | settings and validation, event bus, clocks and the server-offset estimator, candles, indicators and features (including causality), symbols, data quality, MT5 gateway, connection state machine, discovery logic, logging and redaction, the secret scanner, the package dependency rule, the license inventory, the documentation links, the GitHub Actions workflows (structure, SHA pinning, least privilege, the release gate and the shell logic of its steps), the release packaging script, the license files, the MT5-binary inspection tool, `python -m binary_bot`, redaction of personal data, the checks that judge real-terminal data (and a rehearsal of the live suite against a simulated terminal with injected faults), the bundle verifier, and the read-only / opt-in guards |
 | `tests/strategies` | 66 | each strategy on constructed scenarios in which the setup does and does not occur, the regime classifier, and properties that must hold for every strategy (determinism, causality, no exceptions on bad input) |
 | `tests/signal_engine` | 58 | every validation layer, scoring, conflict resolution, deduplication, late-signal rejection |
 | `tests/backtesting` | 114 | proxy settlement, simulator, metrics and intervals, partitions, walk-forward, surrogates, CSV import, the command-line tool |
 | `tests/integration` | 18 | SQLite: migrations, uniqueness, retention, repositories, concurrent access |
-| `tests/services` | 112 | the per-instrument monitor, scheduler, worker pool, runtime (reconnects, isolation, health, shutdown, thread bounds) against a scripted MetaTrader 5 double, plus one real-clock end-to-end test |
-| `tests/gui` | 246 | every page and widget driven the way a user does (clicks, typing, keyboard shortcuts, resizing), the event bridge, start-up and shutdown through `main.bootstrap`, the headless self-check, theme contrast |
-| `tests/mt5_live` | 4 | read-only checks for a real terminal; skipped unless `--run-mt5-live`, never run in CI |
+| `tests/services` | 113 | the per-instrument monitor, scheduler, worker pool, runtime (reconnects, isolation, health, shutdown, thread bounds) against a scripted MetaTrader 5 double, plus one real-clock end-to-end test |
+| `tests/gui` | 258 | every page and widget driven the way a user does (clicks, typing, keyboard shortcuts, resizing), the event bridge, start-up and shutdown through `main.bootstrap`, the headless self-check, theme contrast |
+| `tests/mt5_live` | 18 | read-only checks for a real terminal (attach only; five pairs, history, time convention, tick freshness, synchronisation, boundary timing, terminal reuse, the whole engine for two boundaries); skipped unless `--run-mt5-live`, never run in CI; see [MT5_INTEGRATION.md](MT5_INTEGRATION.md) |
 
 ## How the tests are built
 
@@ -50,6 +50,15 @@ numbers):
   was reproduced with a minimal script; it may explain one timeout seen early on, which has not recurred).
 * **Threads.** The services tests fail if any engine thread (`bb-mt5`, `bb-scheduler`, `bb-health`,
   `bb-analysis-N`) outlives its test.
+* **The live-terminal suite is rehearsed, not just written.** Its judging rules are pure functions
+  (`binary_bot.diagnostics.checks`) tested with good and bad data; the observation code runs instantly
+  against a clock-driven double of the `MetaTrader5` module with injectable faults
+  (`tests/unit/test_live_observations.py`), and the whole suite was run in real time against that double with a
+  healthy and seven faulty markets. This found a real defect in the product (a stale first tick could
+  "verify" a wrong server offset, audit finding F17).
+* **Read-only is enforced mechanically.** `test_mt5_readonly_guard.py` allow-lists the MetaTrader5 functions
+  the application may call and forbids every trading and account function in the code;
+  `test_live_tests_stay_out_of_ci.py` proves no workflow can start the live tests.
 * **GitHub Actions annotations.** When a test fails on CI, `tests/conftest.py` also writes an annotation
   naming it, so a red build can be diagnosed without the raw log.
 

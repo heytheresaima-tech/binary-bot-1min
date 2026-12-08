@@ -38,6 +38,7 @@ from binary_bot.core.models import DataRequirements
 from binary_bot.infrastructure.database.database import Database
 from binary_bot.infrastructure.database.repositories import CandidateRepository, SignalRepository
 from binary_bot.infrastructure.mt5.market_data import MarketDataClient
+from binary_bot.infrastructure.mt5.types import RawTick
 from binary_bot.market.candles import CandleArrays
 from binary_bot.market.features import LiveFeatureBuilder
 from binary_bot.services.instrument import INCREMENTAL_BARS, InstrumentMonitor
@@ -593,6 +594,33 @@ def test_after_a_good_candle_the_next_gap_is_logged_again(
         rig.feed.clock.advance(60)
         rig.monitor.note_missed_candle(rig.feed.boundary_utc)
     assert len(_missed_candle_lines(caplog, logging.INFO)) == 2
+
+
+def test_the_first_tick_seen_after_a_start_is_not_evidence_of_a_live_feed(db: Database) -> None:
+    """At start-up the last tick of a closed or quiet market looks "new" to a poller that has never seen
+    one. Five of them (one per pair) were enough to 'verify' a bogus server offset (e.g. -10 h on a
+    Saturday); only a change observed BETWEEN two of our own polls proves the tick is live."""
+    rig = make_rig(db, warm=False)
+    seen: list[tuple[float, bool]] = []
+    real = rig.monitor._server_clock.observe_tick
+
+    def spy(server_time_s: float, local_utc_epoch_s: float, *, fresh: bool) -> None:
+        seen.append((server_time_s, fresh))
+        real(server_time_s, local_utc_epoch_s, fresh=fresh)
+
+    rig.monitor._server_clock.observe_tick = spy  # type: ignore[method-assign]
+    stale = rig.feed.forming_open - 3600  # an hour old on the server clock, and never changing
+    rig.feed.api.ticks[rig.feed.broker] = RawTick(stale, stale * 1000, 1.1, 1.10002)
+    for _ in range(5):
+        rig.monitor.poll_tick()
+    assert seen and all(fresh is False for _, fresh in seen), "an unchanged stale tick is no sample"
+    assert rig.server_clock.diagnostics().sample_count == 0
+
+    live = rig.feed.forming_open + 3  # now the feed really ticks
+    rig.feed.api.ticks[rig.feed.broker] = RawTick(live, live * 1000, 1.1001, 1.10012)
+    seen.clear()
+    rig.monitor.poll_tick()
+    assert seen == [(float(live), True)], "a change seen between two polls is a genuine sample"
 
 
 def test_ticks_going_silent_show_up_on_the_card_between_analyses(db: Database) -> None:

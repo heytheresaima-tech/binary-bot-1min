@@ -43,6 +43,26 @@ Exit codes: 0 ok, 1 failed, 2 usage error, 3 another instance is running.
 The executable is a windowed program, so it has no console; the report goes to the `--self-check-output`
 file.
 
+`--self-check-platform {offscreen,native}` chooses the Qt platform. `offscreen` (default) needs no display.
+**`native` uses the real windowing system**; on Windows this loads `qwindows.dll`, the plugin every user's window
+depends on, and the check fails unless Qt really reports the `windows` platform. The report also states the
+Qt and PySide6 versions, the platform plugins present in the build, whether the program is frozen, where it
+lives, where a normal start would keep its data (`%LOCALAPPDATA%\BinaryBot1Min`, outside the installation
+folder, which the check demands), the working folder, and how long start-up and shut-down took. Paths have the
+Windows user name replaced by `<user>`, so a report can be shared. A successful self-check is **not** a
+real-terminal validation: it proves the program starts and stops cleanly, nothing more.
+
+### What the build verifies before it zips anything
+
+`windows-build.yml` runs, in this order, on the unpacked one-folder build: `scripts/verify_bundle.py` (the
+executable, the Python runtime, Qt's core libraries, the `platforms` plugins `qwindows.dll` and
+`qoffscreen.dll`, the MetaTrader5 extension, NumPy and SciPy compiled modules and the license files must all be
+present; it records an inventory and a SHA-256 manifest of every file), the offscreen self-check and the
+native self-check, each started from an **empty working folder** that must still be empty afterwards, and
+finally a comparison with the manifest: **the bundle must be byte-identical after the program ran** (it never
+writes into its own installation folder). Only then is the archive made. The inventory and both self-check
+reports are kept as artifacts of the run.
+
 ## Workflows (`.github/workflows`)
 
 | Workflow | Trigger | What it does |

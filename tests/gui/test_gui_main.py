@@ -111,15 +111,19 @@ def test_main_dispatches_to_the_gui_and_to_the_self_check(
     seen: list[tuple[str, object]] = []
     monkeypatch.setattr(entry, "run_gui", lambda options: seen.append(("gui", options)) or 7)
     monkeypatch.setattr(
-        entry, "run_self_check", lambda options, out: seen.append(("check", out)) or 8
+        entry,
+        "run_self_check",
+        lambda options, out, *, platform: seen.append(("check", (out, platform))) or 8,
     )
     assert entry.main([]) == 7
     assert (
         entry.main(["--data-dir", str(tmp_path), "--self-check", "--self-check-output", "r.json"])
         == 8
     )
+    assert entry.main(["--self-check", "--self-check-platform", "native"]) == 8
     assert seen[0] == ("gui", Options(data_dir=None))
-    assert seen[1] == ("check", Path("r.json"))
+    assert seen[1] == ("check", (Path("r.json"), "offscreen"))  # the default is unchanged
+    assert seen[2] == ("check", (None, "native"))
 
 
 # ------------------------------------------------------------------------------------- bootstrap
@@ -708,3 +712,116 @@ def test_the_metatrader_package_status_distinguishes_unsupported_importable_and_
 
     monkeypatch.setattr(entry.importlib, "import_module", missing)
     assert entry._mt5_package_status() == "MISSING: No module named 'MetaTrader5'"
+
+
+# --------------------------------------------------------------- self-check: what it proves about the build
+
+
+def test_the_parser_offers_the_native_platform_for_the_self_check() -> None:
+    assert build_parser().parse_args(["--self-check"]).self_check_platform == "offscreen"
+    args = build_parser().parse_args(["--self-check", "--self-check-platform", "native"])
+    assert args.self_check_platform == "native"
+    with pytest.raises(SystemExit):
+        build_parser().parse_args(["--self-check-platform", "wayland"])
+
+
+def test_the_qt_platform_is_prepared_as_requested() -> None:
+    env: dict[str, str] = {}
+    assert entry.prepare_qt_platform("offscreen", env) == "offscreen" and env == {
+        "QT_QPA_PLATFORM": "offscreen"
+    }
+    env = {"QT_QPA_PLATFORM": "minimal"}  # an explicit choice of the caller is respected
+    assert entry.prepare_qt_platform("offscreen", env) == "minimal"
+    env = {"QT_QPA_PLATFORM": "offscreen"}  # e.g. a CI-wide setting must not defeat a native check
+    assert entry.prepare_qt_platform("native", env) == "native" and env == {}
+
+
+@pytest.mark.parametrize(
+    ("requested", "system", "expected"),
+    [
+        ("offscreen", "win32", "offscreen"),
+        ("offscreen", "linux", "offscreen"),
+        (
+            "native",
+            "win32",
+            "windows",
+        ),  # the real plugin, qwindows.dll, must be the one that loaded
+        ("native", "darwin", "cocoa"),
+        ("native", "linux", None),  # X11 or Wayland: nothing to assert
+    ],
+)
+def test_the_expected_qt_platform_for_each_request(
+    requested: str, system: str, expected: str | None
+) -> None:
+    assert entry.expected_qt_platform(requested, system) == expected
+
+
+def test_the_self_check_report_describes_the_runtime_and_the_install_layout(
+    qapp: QApplication, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(entry, "RealMt5Api", waiting_api)
+    assert run_self_check(Options(), None, platform="offscreen") == EXIT_OK
+    checks = json.loads(capsys.readouterr().out)["checks"]
+    assert checks["qt_platform"] == "offscreen" and checks["qt_platform_matches_request"] is True
+    assert checks["qt_platform_requested"] == "offscreen"
+    assert checks["frozen"] is False and checks["data_dir_outside_install_dir"] is True
+    assert checks["qt_version"] and checks["pyside_version"]
+    assert any("offscreen" in name for name in checks["qt_plugins"]["platforms"])
+    assert isinstance(checks["startup_seconds"], float) and checks["startup_seconds"] >= 0
+    assert isinstance(checks["shutdown_seconds"], float) and checks["shutdown_seconds"] >= 0
+    assert checks["default_data_dir"] and checks["install_dir"] and checks["working_directory"]
+
+
+def test_the_self_check_fails_when_the_default_data_folder_would_be_inside_the_install_folder(
+    qapp: QApplication, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    install = Path(entry.__file__).resolve().parent
+    monkeypatch.setattr(entry, "RealMt5Api", waiting_api)
+    real_resolve = entry.resolve_data_dir
+    # Only the *default* location is moved into the install folder; an explicit override (the scratch
+    # folder the self-check really uses) is untouched, so nothing is created inside the source tree.
+    monkeypatch.setattr(
+        entry,
+        "resolve_data_dir",
+        lambda override=None: real_resolve(override) if override else install / "data",
+    )
+    assert run_self_check(Options(), None, platform="offscreen") == EXIT_FAILED
+    checks = json.loads(capsys.readouterr().out)["checks"]
+    assert checks["data_dir_outside_install_dir"] is False
+
+
+def test_the_self_check_fails_when_the_requested_platform_is_not_the_one_that_loaded(
+    qapp: QApplication, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Simulates "native requested, but the Windows plugin did not load": the report must say so."""
+    monkeypatch.setattr(entry, "RealMt5Api", waiting_api)
+    monkeypatch.setattr(entry, "EXPECTED_NATIVE_PLATFORM", {sys.platform: "windows"})
+    monkeypatch.delenv("QT_QPA_PLATFORM", raising=False)  # restored afterwards by monkeypatch
+    # The QApplication of this test session already exists (offscreen), so nothing new is loaded.
+    assert run_self_check(Options(), None, platform="native") == EXIT_FAILED
+    checks = json.loads(capsys.readouterr().out)["checks"]
+    assert checks["qt_platform"] == "offscreen" and checks["qt_platform_matches_request"] is False
+
+
+def test_paths_in_the_report_never_contain_the_windows_user_name() -> None:
+    layout = entry.install_layout(
+        executable=Path(r"C:\Users\Alice\Apps\BinaryBot1Min\BinaryBot1Min.exe"),
+        frozen=True,
+        data_dir=Path(r"C:\Users\Alice\AppData\Local\BinaryBot1Min"),
+        cwd=Path(r"C:\Users\Alice\Desktop"),
+    )
+    text = json.dumps(layout)
+    assert "Alice" not in text and "<user>" in text
+    assert layout["frozen"] is True
+
+
+def test_the_install_layout_check_handles_case_and_separators() -> None:
+    inside = entry.is_within(Path("/opt/App/Data"), Path("/opt/app"))
+    assert inside is (
+        sys.platform == "win32"
+    )  # Windows paths are case-insensitive, Linux ones are not
+    assert entry.is_within(Path("/opt/app/_internal/x"), Path("/opt/app")) is True
+    assert (
+        entry.is_within(Path("/opt/application"), Path("/opt/app")) is False
+    )  # a sibling, not a child
+    assert entry.is_within(Path("/opt/app"), Path("/opt/app")) is True

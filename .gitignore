@@ -25,6 +25,9 @@ dist/
 assets/binary_bot.ico
 THIRD_PARTY_LICENSES.txt
 self-check.json
+self-check-native.json
+bundle-inventory.json
+bundle-before.json
 BinaryBot1Min-*-win64.zip*
 
 # Runtime data (never commit local state, logs, databases or credentials)

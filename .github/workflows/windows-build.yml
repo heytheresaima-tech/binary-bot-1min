@@ -15,6 +15,7 @@ on:
       - "scripts/make_icon.py"
       - "scripts/license_inventory.py"
       - "scripts/package_release.py"
+      - "scripts/verify_bundle.py"
       - "pyproject.toml"
       - "requirements/lock-windows-py312.txt"
       - "LICENSE"
@@ -77,12 +78,20 @@ jobs:
         shell: pwsh
         run: |
           Copy-Item LICENSE, NOTICE, THIRD_PARTY_LICENSES.txt, THIRD_PARTY_NOTICES.md -Destination dist/BinaryBot1Min/
+      - name: Verify the bundle contents (Qt plugins, MetaTrader5, NumPy, SciPy, licenses)
+        shell: bash
+        run: |
+          python scripts/verify_bundle.py dist/BinaryBot1Min \
+            --inventory bundle-inventory.json --write-manifest bundle-before.json
       - name: Self-check the BUILT executable
         shell: pwsh
         run: |
+          # started from an EMPTY working folder: the program must not depend on, or write to, its cwd
           $exe = Join-Path $PWD "dist/BinaryBot1Min/BinaryBot1Min.exe"
           $report = Join-Path $PWD "self-check.json"
-          $process = Start-Process -FilePath $exe -ArgumentList @("--self-check", "--self-check-output", $report) -Wait -PassThru
+          $clean = Join-Path $env:RUNNER_TEMP "clean-cwd"
+          New-Item -ItemType Directory -Force -Path $clean | Out-Null
+          $process = Start-Process -FilePath $exe -ArgumentList @("--self-check", "--self-check-output", $report) -WorkingDirectory $clean -Wait -PassThru
           Write-Host "exit code: $($process.ExitCode)"
           if (-not (Test-Path $report)) { throw "the built executable wrote no self-check report" }
           Get-Content $report | Write-Host
@@ -92,6 +101,29 @@ jobs:
           Write-Host "::notice title=Self-check report::$(($result | ConvertTo-Json -Compress -Depth 6))"
           if (-not $result.ok) { throw "self-check reported ok = false" }
           if ($result.checks.mt5_package -ne "importable") { throw "the MetaTrader5 package is not importable in the build: $($result.checks.mt5_package)" }
+          if (-not $result.checks.frozen) { throw "the self-check did not run in the frozen executable" }
+          if (-not $result.checks.data_dir_outside_install_dir) { throw "the default data folder is inside the installation folder" }
+          if (@(Get-ChildItem -Force $clean).Count -ne 0) { throw "the executable left files in its working folder" }
+      - name: Native self-check - the real Windows Qt platform plugin (qwindows.dll)
+        shell: pwsh
+        run: |
+          $exe = Join-Path $PWD "dist/BinaryBot1Min/BinaryBot1Min.exe"
+          $report = Join-Path $PWD "self-check-native.json"
+          $clean = Join-Path $env:RUNNER_TEMP "clean-cwd-native"
+          New-Item -ItemType Directory -Force -Path $clean | Out-Null
+          $process = Start-Process -FilePath $exe -ArgumentList @("--self-check", "--self-check-platform", "native", "--self-check-output", $report) -WorkingDirectory $clean -Wait -PassThru
+          Write-Host "exit code: $($process.ExitCode)"
+          if (-not (Test-Path $report)) { throw "the native self-check wrote no report (the window could not even start?)" }
+          Get-Content $report | Write-Host
+          $result = Get-Content $report -Raw | ConvertFrom-Json
+          Write-Host "::notice title=Native self-check report::$(($result | ConvertTo-Json -Compress -Depth 6))"
+          if ($process.ExitCode -ne 0) { throw "native self-check failed (exit code $($process.ExitCode))" }
+          if (-not $result.ok) { throw "native self-check reported ok = false" }
+          if ($result.checks.qt_platform -ne "windows") { throw "Qt loaded the '$($result.checks.qt_platform)' platform, not 'windows'" }
+          if (@(Get-ChildItem -Force $clean).Count -ne 0) { throw "the executable left files in its working folder" }
+      - name: The bundle was not changed by running it
+        shell: bash
+        run: python scripts/verify_bundle.py dist/BinaryBot1Min --compare bundle-before.json
       - name: Zip, checksum and check the archive
         shell: bash
         run: |
@@ -106,5 +138,7 @@ jobs:
             BinaryBot1Min-*-win64.zip
             BinaryBot1Min-*-win64.zip.sha256
             self-check.json
+            self-check-native.json
+            bundle-inventory.json
           if-no-files-found: error
           retention-days: 30
