@@ -159,6 +159,178 @@ def test_gateway_bounds_lock_wait() -> None:
     holder.join()
 
 
+# ------------------------------------------------------------------ gateway: per-call evidence
+
+
+class StepClock:
+    """A timer for the gateway: every read advances it, and tests can add time by hand."""
+
+    def __init__(self) -> None:
+        self.now = 1000.0
+
+    def __call__(self) -> float:
+        return self.now
+
+
+def slow_gateway(api: FakeMt5Api, clock: StepClock, **kw: object) -> Mt5Gateway:
+    return Mt5Gateway(api, timer=clock, stamp=clock, **kw)  # type: ignore[arg-type]
+
+
+def test_the_gateway_keeps_statistics_per_function() -> None:
+    clock = StepClock()
+
+    class Timed(FakeMt5Api):
+        def tick(self, name: str) -> RawTick | None:
+            clock.now += 0.004
+            return None
+
+        def terminal_info(self):  # type: ignore[no-untyped-def]
+            clock.now += 0.020
+            return super().terminal_info()
+
+    gateway = slow_gateway(Timed(), clock)
+    for _ in range(3):
+        gateway.tick("EURUSD")
+    gateway.terminal_info()
+    by_function = gateway.stats().by_function
+    assert set(by_function) == {"tick", "terminal_info"}
+    assert by_function["tick"].calls == 3 and by_function["tick"].failures == 0
+    assert by_function["tick"].max_ms == pytest.approx(4.0) and by_function[
+        "tick"
+    ].last_ms == pytest.approx(4.0)
+    assert by_function["terminal_info"].max_ms == pytest.approx(20.0)
+
+
+def test_the_slowest_call_per_function_is_remembered_not_just_the_last_one() -> None:
+    clock = StepClock()
+    durations = iter([0.010, 0.400, 0.005])
+
+    class Varying(FakeMt5Api):
+        def tick(self, name: str) -> RawTick | None:
+            clock.now += next(durations)
+            return None
+
+    gateway = slow_gateway(Varying(), clock)
+    for _ in range(3):
+        gateway.tick("EURUSD")
+    stat = gateway.stats().by_function["tick"]
+    assert stat.max_ms == pytest.approx(400.0) and stat.last_ms == pytest.approx(5.0)
+
+
+def test_only_slow_calls_enter_the_slow_call_log_with_their_start_and_duration() -> None:
+    clock = StepClock()
+
+    class Mixed(FakeMt5Api):
+        def tick(self, name: str) -> RawTick | None:
+            clock.now += 0.002
+            return None
+
+        def terminal_info(self):  # type: ignore[no-untyped-def]
+            clock.now += 0.350
+            return super().terminal_info()
+
+    gateway = slow_gateway(Mixed(), clock, slow_call_ms=100.0)
+    gateway.tick("EURUSD")
+    clock.now += 5.0
+    gateway.terminal_info()
+    (record,) = gateway.stats().slow_calls
+    assert record.name == "terminal_info" and record.duration_ms == pytest.approx(350.0)
+    assert record.started_monotonic == pytest.approx(1005.002) and not record.failed
+
+
+def test_a_failed_call_is_counted_per_function_and_logged_when_slow() -> None:
+    clock = StepClock()
+
+    class Failing(FakeMt5Api):
+        def initialize(self, path: str | None, *, timeout_ms: int) -> bool:
+            clock.now += 2.5
+            raise RuntimeError("IPC failed")
+
+    gateway = slow_gateway(Failing(), clock)
+    with pytest.raises(RuntimeError):
+        gateway.initialize(None, timeout_ms=1)
+    stats = gateway.stats()
+    assert stats.by_function["initialize"].failures == 1
+    assert stats.slow_calls[0].failed and stats.slow_calls[0].duration_ms == pytest.approx(2500.0)
+
+
+def test_the_call_in_flight_is_visible_while_it_runs_and_gone_afterwards() -> None:
+    seen: list[tuple[str, float] | None] = []
+    clock = StepClock()
+    holder: list[Mt5Gateway] = []
+
+    class Probe(FakeMt5Api):
+        def initialize(self, path: str | None, *, timeout_ms: int) -> bool:
+            clock.now += 1.5
+            seen.append(holder[0].stats().in_flight)
+            return True
+
+    gateway = slow_gateway(Probe(), clock)
+    holder.append(gateway)
+    assert gateway.stats().in_flight is None
+    gateway.initialize(None, timeout_ms=1)
+    assert seen == [("initialize", pytest.approx(1500.0))] and gateway.stats().in_flight is None
+
+
+def test_calls_overlapping_a_period_include_the_one_still_running() -> None:
+    clock = StepClock()
+    holder: list[Mt5Gateway] = []
+    inside: list[list[str]] = []
+
+    class Slow(FakeMt5Api):
+        def terminal_info(self):  # type: ignore[no-untyped-def]
+            clock.now += 0.5
+            return super().terminal_info()
+
+        def initialize(self, path: str | None, *, timeout_ms: int) -> bool:
+            clock.now += 3.0
+            inside.append([r.name for r in holder[0].calls_overlapping(1001.0, 1002.0)])
+            return True
+
+    gateway = slow_gateway(Slow(), clock)
+    holder.append(gateway)
+    gateway.terminal_info()  # 1000.0 .. 1000.5
+    gateway.initialize(None, timeout_ms=1)  # 1000.5 .. 1003.5 (still running when asked)
+    assert [r.name for r in gateway.calls_overlapping(1000.2, 1000.3)] == ["terminal_info"]
+    assert [r.name for r in gateway.calls_overlapping(1010.0, 1011.0)] == []
+    assert inside == [["initialize"]]  # at that moment it was the call in flight
+    assert [r.name for r in gateway.calls_overlapping(1001.0, 1002.0)] == ["initialize"]
+
+
+def test_the_slow_call_log_is_bounded() -> None:
+    clock = StepClock()
+
+    class Slow(FakeMt5Api):
+        def tick(self, name: str) -> RawTick | None:
+            clock.now += 0.2
+            return None
+
+    gateway = slow_gateway(Slow(), clock, slow_call_history=5)
+    for _ in range(12):
+        gateway.tick("EURUSD")
+    records = gateway.stats().slow_calls
+    assert len(records) == 5 and records[-1].started_monotonic > records[0].started_monotonic
+
+
+def test_a_busy_gateway_counts_as_a_failure_of_that_function_too() -> None:
+    release = threading.Event()
+
+    class Blocking(FakeMt5Api):
+        def initialize(self, path: str | None, *, timeout_ms: int) -> bool:
+            release.wait(5)
+            return True
+
+    gateway = Mt5Gateway(Blocking(), lock_timeout_seconds=0.05)
+    holder = threading.Thread(target=lambda: gateway.initialize(None, timeout_ms=1))
+    holder.start()
+    time.sleep(0.05)
+    with pytest.raises(MT5ConnectionError, match="busy"):
+        gateway.tick("EURUSD")
+    assert gateway.stats().by_function["tick"].failures == 1
+    release.set()
+    holder.join()
+
+
 def test_market_data_snapshot_separates_forming_candle() -> None:
     api = FakeMt5Api()
     api.rates["EURUSD"] = random_walk(100)

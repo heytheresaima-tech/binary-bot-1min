@@ -390,30 +390,93 @@ def check_terminal_reuse(
     )
 
 
-# --------------------------------------------------------------------------- boundary timing
+# ------------------------------------------------------------------------------ responsiveness
 
 
-def check_boundary_detection(delays_s: Mapping[str, float], *, limit_s: float) -> CheckResult:
-    """How long after the PC-clock minute boundary each pair's new candle was seen."""
-    name = "New-candle detection after the boundary"
-    if not delays_s:
-        return _result(name, CheckStatus.SKIP, "no boundary was observed")
-    text = ", ".join(f"{s} {d:.2f} s" for s, d in sorted(delays_s.items()))
-    worst = max(delays_s.values())
-    slow = sorted(s for s, d in delays_s.items() if d > limit_s)
-    data = {"worst_seconds": round(worst, 3), "limit_seconds": limit_s}
-    if worst <= limit_s:
-        return _result(
-            name,
-            CheckStatus.PASS,
-            f"every new candle was seen within {limit_s:.1f} s ({text})",
-            **data,
-        )
-    status = CheckStatus.WARN if worst <= 3 * limit_s else CheckStatus.FAIL
+def check_ui_responsiveness(
+    *, max_ms: float, count: int, explanation: str, warn_ms: float = 250.0, fail_ms: float = 1000.0
+) -> CheckResult:
+    """How long all Python threads (the window included) were frozen at most."""
+    name = "Responsiveness of the Python threads"
+    data = {"max_stall_ms": round(max_ms, 1), "stalls": count}
+    if max_ms < warn_ms:
+        return _result(name, CheckStatus.PASS, f"{explanation} (longest {max_ms:.0f} ms)", **data)
+    status = CheckStatus.WARN if max_ms < fail_ms else CheckStatus.FAIL
     return _result(
         name,
         status,
-        f"slow on {', '.join(slow)} ({text}); limit {limit_s:.1f} s",
-        slow=slow,
+        f"the application was frozen for {max_ms / 1000:.1f} s at most: {explanation}",
         **data,
     )
+
+
+def check_mt5_call_latency(
+    slowest_ms: Mapping[str, float],
+    *,
+    limits_ms: Mapping[str, float],
+    default_limit_ms: float = 2000.0,
+) -> CheckResult:
+    """The slowest observed call of each MetaTrader 5 function against its own limit.
+
+    ``initialize`` legitimately takes long when a terminal has to start, so limits are per function.
+    """
+    name = "MetaTrader 5 call latency"
+    if not slowest_ms:
+        return _result(name, CheckStatus.SKIP, "no call was made")
+    slow = {
+        function: ms
+        for function, ms in slowest_ms.items()
+        if ms > limits_ms.get(function, default_limit_ms)
+    }
+    summary = ", ".join(f"{f} {ms:.0f} ms" for f, ms in sorted(slowest_ms.items()))
+    if slow:
+        text = ", ".join(f"{f} {ms:.0f} ms" for f, ms in sorted(slow.items()))
+        return _result(
+            name,
+            CheckStatus.WARN,
+            f"slower than expected: {text} (all: {summary})",
+            slow=sorted(slow),
+        )
+    return _result(name, CheckStatus.PASS, f"slowest call of each function: {summary}")
+
+
+# --------------------------------------------------------------------------- boundary timing
+
+
+def check_boundary_detection(
+    delays_s: Mapping[str, float], *, limit_s: float, missed: Mapping[str, int] | None = None
+) -> CheckResult:
+    """How long after the PC-clock minute boundary each pair's new candle was seen.
+
+    ``delays_s`` holds the **slowest** detection of each pair over the whole observation (not the latest:
+    a late candle at an early boundary must still count). ``missed`` counts, per pair, the minutes that
+    passed without any new candle at all (a quiet market, or a feed problem).
+    """
+    name = "New-candle detection after the boundary"
+    gaps = {symbol: n for symbol, n in sorted((missed or {}).items()) if n > 0}
+    if not delays_s and not gaps:
+        return _result(name, CheckStatus.SKIP, "no boundary was observed")
+    status = CheckStatus.PASS
+    parts: list[str] = []
+    data: dict[str, object] = {"limit_seconds": limit_s, "missed_minutes": gaps}
+    if delays_s:
+        text = ", ".join(f"{s} {d:.2f} s" for s, d in sorted(delays_s.items()))
+        worst = max(delays_s.values())
+        data["worst_seconds"] = round(worst, 3)
+        if worst <= limit_s:
+            parts.append(
+                f"the slowest new candle of each pair was seen within {limit_s:.1f} s ({text})"
+            )
+        else:
+            slow = sorted(s for s, d in delays_s.items() if d > limit_s)
+            data["slow"] = slow
+            status = CheckStatus.WARN if worst <= 3 * limit_s else CheckStatus.FAIL
+            parts.append(f"slow on {', '.join(slow)} ({text}); limit {limit_s:.1f} s")
+    if gaps:
+        if status is CheckStatus.PASS:
+            status = CheckStatus.WARN
+        counts = ", ".join(f"{symbol} {n}x" for symbol, n in gaps.items())
+        parts.append(
+            f"a whole minute passed without a new candle: {counts} (a quiet market, or a feed problem)"
+        )
+    return _result(name, status, "; ".join(parts), **data)

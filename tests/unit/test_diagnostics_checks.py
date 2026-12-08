@@ -16,11 +16,13 @@ from binary_bot.diagnostics.checks import (
     check_candle_synchronisation,
     check_forming_candle_is_current_minute,
     check_history,
+    check_mt5_call_latency,
     check_server_offset,
     check_symbol_mapping,
     check_terminal_connected,
     check_terminal_reuse,
     check_tick_freshness,
+    check_ui_responsiveness,
 )
 from binary_bot.market.candles import CandleArrays
 from binary_bot.market.symbols import SymbolResolution
@@ -444,3 +446,88 @@ def test_slow_detection_is_a_warning_and_very_slow_detection_a_failure() -> None
 
 def test_no_detections_are_skipped() -> None:
     assert check_boundary_detection({}, limit_s=3.0).status is SKIP
+    assert check_boundary_detection({}, limit_s=3.0, missed=dict.fromkeys(FIVE, 0)).status is SKIP
+
+
+def test_the_pass_text_says_it_is_the_slowest_candle_of_each_pair_that_was_judged() -> None:
+    result = check_boundary_detection(dict.fromkeys(FIVE, 0.6), limit_s=3.0)
+    assert "slowest new candle of each pair" in result.detail and "within 3.0 s" in result.detail
+    assert result.data["missed_minutes"] == {}
+
+
+def test_a_candle_seen_exactly_at_the_limit_is_within_it() -> None:
+    assert check_boundary_detection({"EURUSD": 3.0}, limit_s=3.0).status is PASS
+    assert check_boundary_detection({"EURUSD": 3.001}, limit_s=3.0).status is WARN
+
+
+def test_a_minute_without_any_new_candle_is_a_warning_even_when_detection_was_fast() -> None:
+    result = check_boundary_detection(
+        dict.fromkeys(FIVE, 0.6), limit_s=3.0, missed={"AUDUSD": 2, "EURUSD": 0}
+    )
+    assert result.status is WARN
+    assert (
+        "AUDUSD 2x" in result.detail
+        and "EURUSD" not in result.detail.split("without a new candle")[1]
+    )
+    assert result.data["missed_minutes"] == {"AUDUSD": 2}
+    assert "slowest new candle of each pair" in result.detail  # the good news is still there
+
+
+def test_missed_minutes_never_soften_a_failure() -> None:
+    slow = dict.fromkeys(FIVE, 0.6)
+    slow["USDJPY"] = 20.0
+    result = check_boundary_detection(slow, limit_s=3.0, missed={"USDJPY": 1})
+    assert result.status is FAIL and "USDJPY" in result.detail and "USDJPY 1x" in result.detail
+
+
+def test_missed_minutes_alone_are_reported_not_skipped() -> None:
+    result = check_boundary_detection({}, limit_s=3.0, missed={"GBPUSD": 3})
+    assert result.status is WARN and "GBPUSD 3x" in result.detail
+
+
+# ---------------------------------------------------------------------------- responsiveness
+
+
+@pytest.mark.parametrize(
+    ("max_ms", "expected"),
+    [
+        (0.0, PASS),
+        (60.0, PASS),
+        (249.9, PASS),
+        (250.0, WARN),
+        (999.0, WARN),
+        (1000.0, FAIL),
+        (30000.0, FAIL),
+    ],
+)
+def test_the_longest_stall_grades_the_responsiveness(max_ms: float, expected: CheckStatus) -> None:
+    result = check_ui_responsiveness(max_ms=max_ms, count=1, explanation="explained")
+    assert result.status is expected and "explained" in result.detail
+
+
+def test_the_stall_check_reports_its_numbers() -> None:
+    result = check_ui_responsiveness(max_ms=4500.0, count=2, explanation="initialize ran")
+    assert result.data == {"max_stall_ms": 4500.0, "stalls": 2} and "4.5 s" in result.detail
+
+
+# ---------------------------------------------------------------------------- call latency
+
+
+def test_calls_within_their_limits_pass() -> None:
+    result = check_mt5_call_latency(
+        {"tick": 12.0, "initialize": 3100.0}, limits_ms={"initialize": 60000.0}
+    )
+    assert result.status is PASS and "initialize 3100 ms" in result.detail
+
+
+def test_a_slow_call_is_a_warning_naming_the_function() -> None:
+    result = check_mt5_call_latency({"tick": 2500.0, "terminal_info": 3.0}, limits_ms={})
+    assert (
+        result.status is WARN
+        and "tick 2500 ms" in result.detail
+        and result.data["slow"] == ["tick"]
+    )
+
+
+def test_no_calls_means_nothing_to_judge() -> None:
+    assert check_mt5_call_latency({}, limits_ms={}).status is SKIP

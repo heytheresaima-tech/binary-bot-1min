@@ -26,7 +26,21 @@ passwords and tokens are redacted.
 
 ## Reporting a problem
 
-Include the version (window title), the Diagnostics page, and the last lines of `binary_bot.log`
-(they contain no credentials). Run `BinaryBot1Min.exe --self-check --self-check-output report.json` to
-get a machine-readable start/stop report; it does not touch your terminal settings and never launches the
-terminal.
+Send a **diagnostics report**: in the window, *Diagnostics*, **Export diagnostics report...**; or, with the
+window closed, `BinaryBot1Min.exe --diagnose` (about 2.5 minutes, no window, files in
+`%LOCALAPPDATA%\BinaryBot1Min\reports`). It shows the connection, the measured server clock, per pair the candle
+times, freshness and spread, how late new candles were noticed, the slowest MetaTrader 5 calls, the longest
+freeze of the application and a verdict. It contains no login, password or other account data and your Windows
+user name is replaced; it does name your broker's company and the terminal's folders, so read it before you
+send it. Add the version (window title) and the last lines of `logs\binary_bot.log` (no credentials).
+`BinaryBot1Min.exe --self-check --self-check-output report.json` gives a start/stop report of the program
+itself; neither command touches your settings, and neither closes or (by default) launches a terminal.
+
+| Symptom | What the report shows |
+|---|---|
+| The window freezes for seconds | *Responsiveness of the Python threads* names the longest freeze and the MetaTrader 5 call that was running (audit finding F1) |
+| Signals are refused as too late | *New-candle detection after the boundary* and the delay distributions: how long after the minute the new candle appeared |
+| A pair never has data | the `pairs` table (broker symbol, bars, tick age) and *Five-symbol discovery* |
+| Candle times look an hour off | *Server-time offset* and *Forming candle = current server minute* |
+
+A step-by-step procedure for checking a new PC is in [WINDOWS_VALIDATION.md](WINDOWS_VALIDATION.md).

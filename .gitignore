@@ -28,6 +28,10 @@ self-check.json
 self-check-native.json
 bundle-inventory.json
 bundle-before.json
+diagnose-report.json
+diagnose-report.txt
+diagnostics-*.json
+diagnostics-*.txt
 BinaryBot1Min-*-win64.zip*
 
 # Runtime data (never commit local state, logs, databases or credentials)

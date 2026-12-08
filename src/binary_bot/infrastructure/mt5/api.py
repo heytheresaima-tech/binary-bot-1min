@@ -16,7 +16,9 @@ import importlib
 import sys
 import threading
 import time
+from collections import deque
 from collections.abc import Callable
+from dataclasses import dataclass
 from types import ModuleType
 from typing import Any, Protocol, TypeVar
 
@@ -25,7 +27,9 @@ import numpy as np
 from binary_bot.core.enums import Timeframe
 from binary_bot.core.exceptions import MT5ConnectionError, MT5NotAvailableError
 from binary_bot.infrastructure.mt5.types import (
+    CallRecord,
     CallStats,
+    FunctionStats,
     RawTick,
     TerminalStatus,
 )
@@ -189,55 +193,124 @@ class RealMt5Api:
             raise MT5ConnectionError(f"MT5 {func} raised {type(exc).__name__}: {exc}") from exc
 
 
+@dataclass(slots=True)
+class _FunctionTally:
+    calls: int = 0
+    failures: int = 0
+    max_ms: float = 0.0
+    last_ms: float | None = None
+
+
+#: A call at least this long is logged with its start time, so a stall of the whole application can be
+#: matched with the MetaTrader 5 call that was running (the extension very probably holds the GIL).
+SLOW_CALL_MS = 100.0
+SLOW_CALL_HISTORY = 200
+
+
 class Mt5Gateway:
     """Serialises access to an :class:`Mt5Api` and keeps call statistics."""
 
-    def __init__(self, api: Mt5Api, *, lock_timeout_seconds: float = 8.0) -> None:
+    def __init__(
+        self,
+        api: Mt5Api,
+        *,
+        lock_timeout_seconds: float = 8.0,
+        slow_call_ms: float = SLOW_CALL_MS,
+        slow_call_history: int = SLOW_CALL_HISTORY,
+        timer: Callable[[], float] = time.perf_counter,
+        stamp: Callable[[], float] = time.monotonic,
+    ) -> None:
         self._api = api
         self._lock = threading.RLock()
         self._lock_timeout = lock_timeout_seconds
+        self._slow_ms = slow_call_ms
+        self._timer = timer
+        self._stamp = stamp
         self._stats_lock = threading.Lock()
         self._calls = 0
         self._failures = 0
         self._last_latency_ms: float | None = None
         self._ewma_ms: float | None = None
         self._last_error = ""
+        self._functions: dict[str, _FunctionTally] = {}
+        self._slow: deque[CallRecord] = deque(maxlen=slow_call_history)
+        self._in_flight: tuple[str, float, float] | None = (
+            None  # (name, started stamp, started timer)
+        )
 
     # -- bookkeeping -----------------------------------------------------------
     def stats(self) -> CallStats:
         with self._stats_lock:
+            running = self._in_flight
+            in_flight = (
+                None if running is None else (running[0], (self._timer() - running[2]) * 1000.0)
+            )
             return CallStats(
-                self._calls, self._failures, self._last_latency_ms, self._ewma_ms, self._last_error
+                self._calls,
+                self._failures,
+                self._last_latency_ms,
+                self._ewma_ms,
+                self._last_error,
+                by_function={
+                    name: FunctionStats(t.calls, t.failures, t.max_ms, t.last_ms)
+                    for name, t in self._functions.items()
+                },
+                slow_calls=tuple(self._slow),
+                in_flight=in_flight,
             )
 
-    def _record(self, started: float, error: str | None) -> None:
-        latency = (time.perf_counter() - started) * 1000.0
+    def calls_overlapping(self, start: float, end: float) -> list[CallRecord]:
+        """Logged slow calls (and the one still running) that overlap [start, end] in monotonic time."""
+        with self._stats_lock:
+            found = [
+                r for r in self._slow if r.started_monotonic <= end and r.ended_monotonic >= start
+            ]
+            running = self._in_flight
+            if running is not None and running[1] <= end:
+                elapsed_ms = (self._timer() - running[2]) * 1000.0
+                found.append(CallRecord(running[0], running[1], elapsed_ms, False))
+        return found
+
+    def _record(self, name: str, started: float, stamp: float, error: str | None) -> None:
+        latency = (self._timer() - started) * 1000.0
         with self._stats_lock:
             self._calls += 1
             self._last_latency_ms = latency
             self._ewma_ms = (
                 latency if self._ewma_ms is None else 0.8 * self._ewma_ms + 0.2 * latency
             )
+            tally = self._functions.setdefault(name, _FunctionTally())
+            tally.calls += 1
+            tally.last_ms = latency
+            tally.max_ms = max(tally.max_ms, latency)
             if error:
                 self._failures += 1
                 self._last_error = error
+                tally.failures += 1
+            if latency >= self._slow_ms:
+                self._slow.append(CallRecord(name, stamp, latency, error is not None))
 
     def _run(self, name: str, fn: Callable[..., T], *args: Any, **kwargs: Any) -> T:
         if not self._lock.acquire(timeout=self._lock_timeout):
             with self._stats_lock:
                 self._failures += 1
                 self._last_error = f"{name}: MT5 busy (lock wait exceeded)"
+                self._functions.setdefault(name, _FunctionTally()).failures += 1
             raise MT5ConnectionError(f"MT5 is busy; {name} timed out waiting for the gateway")
-        started = time.perf_counter()
+        started, stamp = self._timer(), self._stamp()
+        with self._stats_lock:
+            self._in_flight = (name, stamp, started)
         try:
             result: T = fn(*args, **kwargs)
         except Exception as exc:
-            self._record(started, f"{name}: {exc}")
+            self._record(name, started, stamp, f"{name}: {exc}")
             raise
         else:
-            self._record(started, None)
+            self._record(name, started, stamp, None)
             return result
         finally:
+            with self._stats_lock:
+                self._in_flight = None
             self._lock.release()
 
     # -- Mt5Api ---------------------------------------------------------------

@@ -25,6 +25,8 @@ REQUIRED = (
     "docs/TESTING.md",
     "docs/BUILD_AND_RELEASE.md",
     "docs/TROUBLESHOOTING.md",
+    "docs/WINDOWS_VALIDATION.md",
+    "docs/AUDIT_2026-12-08.md",
     "docs/ROADMAP.md",
     "docs/PROJECT_STATUS.md",
     "docs/adr/README.md",

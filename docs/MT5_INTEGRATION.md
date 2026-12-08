@@ -22,7 +22,9 @@ analyses nothing.
 
 `infrastructure/mt5/discovery.py` looks, in this order, and never launches anything while looking:
 
-1. the manual path from Settings (validated, never silently replaced by another);
+1. the manual path from Settings (validated). If it does not exist, the error is logged and another terminal
+   that was found is used instead, **without a message in the window** (audit finding F18, open): check
+   `connection.terminal_path` in a diagnostics report if you pinned a particular terminal;
 2. a terminal that is already running (reused, which is what prevents a second copy). A `terminal64.exe`
    process whose path Windows will not reveal (typically a terminal started as administrator) is counted too:
    nothing is launched while one exists, and the connection shows the error `terminal_path_unreadable`
@@ -111,6 +113,35 @@ Windows. These points have **not** been observed on a real terminal and are the 
 * whether a normal process can attach to a terminal that runs as administrator (it very probably cannot);
 * whether `copy_rates_from_pos` returns nothing right after `symbol_select` (the application now retries an
   instrument whose history is not ready, after 5 s, 10 s, 20 s, 40 s and then every 60 s).
+
+## The diagnostics report
+
+Two ways to get a shareable, redacted report of how the data path behaves on a machine:
+
+* `BinaryBot1Min.exe --diagnose [--diagnose-duration SECONDS] [--diagnose-output FILE] [--diagnose-allow-launch]`
+  runs the real engine for a while (default 150 s, enough for two candle boundaries; 5 to 3600 s) without a
+  window and writes `<name>.json` and `<name>.txt` (by default into `reports` in the data folder). **Attach-only:**
+  it never launches a terminal (unless `--diagnose-allow-launch`), never closes one, reads your settings
+  without writing them, keeps its database in a scratch folder and stops early when the connection stays in
+  ERROR for 20 s. Exit code 0: no check failed; 1: at least one check failed; 2: the report could not be written.
+  The executable is a windowed program with no console, so read the files.
+* **Diagnostics, Export diagnostics report...** in the running window builds the same report from the live engine
+  (mode `interactive window`, observed for as long as the engine has been running) on a worker thread and writes
+  the same two files where you choose.
+
+The report holds: the connection state and the terminal build, ping and *Max bars in chart*; the measured server
+clock; per pair the broker symbol, stored bars, the last closed candle (raw server epoch and UTC), its age, the
+tick age, the spread in points and the lag of the forming candle; the delay distributions (a new candle noticed
+after the PC-clock boundary and after its own open time, analysis time, signal release time); the slowest call
+and the failure count of every MetaTrader 5 function the application used; the longest time all Python threads
+were frozen since the engine started (a start-up or reconnect freeze stays in the report), when it began and the
+MetaTrader 5 calls running then; recent connection and operational events; and a
+verdict (`failed`, `warnings`, `skipped`, `passed`) made by the same pure checks as the live suite. **It never
+contains** a login, password, server name, balance or other account data, and your Windows user name and
+computer name are replaced by `<user>` and `<host>` in every path and text. It does contain your broker's
+company name and the terminal's folders as MetaTrader 5 reports them. A report is evidence about **one run on
+one machine**: a `SKIP` means nothing could be concluded and is never a pass, and a report from a test double
+proves nothing about a real terminal. The step-by-step use is in [WINDOWS_VALIDATION.md](WINDOWS_VALIDATION.md).
 
 ## The live-terminal tests (`tests/mt5_live`)
 

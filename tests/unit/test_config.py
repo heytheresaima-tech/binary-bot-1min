@@ -114,3 +114,52 @@ def test_data_dir_resolution_prefers_override_then_env(
     assert resolve_data_dir(tmp_path / "explicit") == tmp_path / "explicit"
     monkeypatch.delenv("BINARY_BOT_DATA_DIR")
     assert resolve_data_dir().name == "BinaryBot1Min"
+
+
+# ------------------------------------------------------------------- read-only loading (diagnostics)
+
+
+def test_load_readonly_returns_the_saved_settings_and_touches_nothing(tmp_path: Path) -> None:
+    path = tmp_path / "config.json"
+    saved = AppSettings(terminal=TerminalSettings(auto_launch=False))
+    SettingsStore(path).save(saved)
+    before = path.read_bytes()
+    result = SettingsStore(path).load_readonly()
+    assert (
+        result.settings == saved and result.warnings == [] and not result.recovered_from_corruption
+    )
+    assert path.read_bytes() == before and sorted(p.name for p in tmp_path.iterdir()) == [
+        "config.json"
+    ]
+
+
+def test_load_readonly_of_a_missing_file_gives_defaults_and_creates_nothing(tmp_path: Path) -> None:
+    folder = tmp_path / "never-created"
+    result = SettingsStore(folder / "config.json").load_readonly()
+    assert result.settings == AppSettings() and not folder.exists()
+    assert (
+        result.warnings == [] and not result.recovered_from_corruption
+    )  # nothing to complain about
+
+
+def test_load_readonly_of_a_corrupt_file_does_not_rename_it(tmp_path: Path) -> None:
+    """`load()` preserves a damaged file under another name; a diagnostic must never touch user data."""
+    path = tmp_path / "config.json"
+    path.write_text("{ this is not json", encoding="utf-8")
+    result = SettingsStore(path).load_readonly()
+    assert result.settings == AppSettings() and result.recovered_from_corruption
+    assert "untouched" in result.warnings[0]
+    assert path.read_text(encoding="utf-8") == "{ this is not json"
+    assert [p.name for p in tmp_path.iterdir()] == ["config.json"]
+
+
+def test_load_readonly_of_invalid_settings_names_the_problem_and_leaves_the_file(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "config.json"
+    path.write_text(json.dumps({"market": {"history_bars": 5}}), encoding="utf-8")
+    result = SettingsStore(path).load_readonly()
+    assert result.settings == AppSettings() and "history_bars" in result.warnings[0]
+    assert "untouched" in result.warnings[0] and [p.name for p in tmp_path.iterdir()] == [
+        "config.json"
+    ]

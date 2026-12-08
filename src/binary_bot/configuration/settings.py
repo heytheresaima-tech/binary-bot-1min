@@ -452,6 +452,27 @@ class SettingsStore:
             return self._recover("settings invalid: " + "; ".join(errors))
         return SettingsLoadResult(settings=settings)
 
+    def load_readonly(self) -> SettingsLoadResult:
+        """Like :meth:`load`, but a damaged file is left exactly as it is (diagnostics must not touch it)."""
+        if not self.path.exists():
+            return SettingsLoadResult(settings=AppSettings())
+        try:
+            raw = json.loads(self.path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            return self._defaults_untouched(f"settings file unreadable ({exc})")
+        settings, errors = validate_settings_dict(raw)
+        if settings is None:
+            return self._defaults_untouched("settings invalid: " + "; ".join(errors))
+        return SettingsLoadResult(settings=settings)
+
+    @staticmethod
+    def _defaults_untouched(reason: str) -> SettingsLoadResult:
+        return SettingsLoadResult(
+            settings=AppSettings(),
+            warnings=[f"{reason}; defaults used and the file left untouched."],
+            recovered_from_corruption=True,
+        )
+
     def _recover(self, reason: str) -> SettingsLoadResult:
         stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
         backup = self.path.with_name(f"{self.path.name}.corrupt-{stamp}")
