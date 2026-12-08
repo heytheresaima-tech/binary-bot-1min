@@ -75,7 +75,9 @@ on Linux of the file that Windows produced, and the release-notes extraction. It
 that prints the notes and the list of files that would be attached into the run summary. No tag is created and
 no release is made: the only job that can write to the repository (`publish`) is skipped unless the run was
 started by a pushed tag, and tests (`tests/unit/test_workflows.py`) enforce this. What a rehearsal cannot show
-is the last step, `gh release create`, which has not been run for a real tag.
+is the last step, `gh release create`, and the trigger by a pushed tag: neither has been run, because nothing
+has been tagged. (A rehearsal of this workflow, up to the publishing step, passed on 2026-12-08; see
+[PROJECT_STATUS.md](PROJECT_STATUS.md).)
 
 ## Making a release
 

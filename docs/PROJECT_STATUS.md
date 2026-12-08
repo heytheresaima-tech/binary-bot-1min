@@ -18,6 +18,7 @@ Release exists. They will run the live-terminal checks and a real-data backtest 
 | Lint, format, strict types, secret scan, dependency audit are clean | the same CI jobs | - |
 | Coverage 98 % (gate: 80 %) | local full run on 2026-12-07, Python 3.11; CI enforces the gate | the discovery module (76 %) and Windows-only code paths |
 | The Windows executable builds, starts, shows its window, stops cleanly and has the `MetaTrader5` package importable | `windows-build.yml` on `windows-latest`: it starts the **built** exe with `--self-check` and fails otherwise (green on commit e701ebf) | a real user PC: SmartScreen, antivirus, high-DPI laptops, a real terminal |
+| The release pipeline works up to the publishing step | a **rehearsal** of `release.yml` from the PR branch (2026-12-08, run 47983404448, commit `21f49a0`): tag check, full tests on Ubuntu and Windows, Windows build with the self-check, `sha256sum --check` on Linux of the archive Windows produced, release-notes extraction; the `publish` job was skipped as designed and the repository still had 0 tags and 0 releases afterwards (checked through the API). An earlier rehearsal (run 47982555002) stopped at a red Windows test job and correctly published nothing | the pushed-tag trigger and `gh release create`: never run, because nothing was tagged |
 | One analysis takes about 12-18 ms of processing (p95 18 ms) and memory stays flat | `tests/services/test_instrument.py` performance tests on a 2-vCPU Linux sandbox, Python 3.11, synthetic data | Windows hardware, real broker data |
 | The layered dependency rule holds | `tests/unit/test_architecture.py` | - |
 | MetaTrader 5 behaviour | developed against test doubles only | **everything**: see MT5_INTEGRATION.md "Not verified on a real terminal"; `tests/mt5_live` exists for you to run |
@@ -110,8 +111,9 @@ release workflow that can be *rehearsed* from the Actions tab without publishing
 version tag can reach the step that creates a release; tests prove it). *Tests:* see TESTING.md; workflow
 structure, the release gate and the license are covered by `tests/unit/test_workflows.py`,
 `test_package_release.py` and `test_license.py`. *Limitations:* the release workflow has never run for a real
-tag (nothing was tagged, by the owner's decision); its shell steps are tested locally, its GitHub-side
-behaviour is not. *Next:* the owner's checks, then the tag.
+tag (nothing was tagged, by the owner's decision). It was rehearsed on GitHub up to, but not including, the
+publishing step (see the table above); the pushed-tag trigger and `gh release create` remain unexercised.
+*Next:* the owner's checks, then the tag.
 
 **Phase 10 - final release.** *Status:* **intentionally not executed.** The owner decided to hold the
 release until they have run the live-terminal checks and a real-data backtest. No tag, no GitHub Release,
@@ -149,9 +151,10 @@ until they have run the checks in the roadmap.
   was fixed in the test fixtures.
 * The copyright line in `NOTICE` is the owner's GitHub account name. If a legal name or a company should
   appear instead, that is a one-line change (ADR 0010).
-* The release workflow's GitHub-side behaviour (tag trigger, artifact download between workflows,
-  `gh release create`) has not run for a real tag. Run it as a rehearsal first (Actions, "Release",
-  "Run workflow").
+* Two parts of the release workflow have never run: the trigger on a pushed tag and the `gh release create`
+  step (the rest was rehearsed, see above). Rehearse again on `main` right before tagging (Actions,
+  "Release", "Run workflow"). If the first real tag fails at the publishing step, look at the Releases page:
+  delete any partial release and the tag, fix the cause, and tag again.
 * The executable is unsigned.
 * Local development used Python 3.11 only ([ADR 0001](adr/0001-python-version-and-verification.md)).
 * GitHub Actions job logs and artifacts are not reachable from the authoring sandbox; build results were
