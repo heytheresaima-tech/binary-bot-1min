@@ -10,6 +10,7 @@ from PySide6.QtWidgets import QApplication
 
 from binary_bot import __version__
 from binary_bot.configuration.defaults import APP_NAME
+from binary_bot.gui.icon import app_icon
 
 ORGANISATION = "BinaryBot1Min"
 LOCK_FILE_NAME = "binary_bot.lock"
@@ -30,6 +31,7 @@ def create_application(argv: list[str] | None = None) -> QApplication:
     app.setApplicationVersion(__version__)
     app.setOrganizationName(ORGANISATION)
     app.setStyle("Fusion")  # the same base look on every Windows version; the theme builds on it
+    app.setWindowIcon(app_icon())
     return app
 
 

@@ -511,7 +511,8 @@ def test_create_application_sets_the_identity_the_style_and_fractional_scaling()
         "app = create_application()\n"
         "assert create_application() is app\n"
         "print(app.applicationName(), '|', app.organizationName(), '|', app.applicationVersion(), '|',\n"
-        "      app.style().objectName(), '|', QGuiApplication.highDpiScaleFactorRoundingPolicy().name)\n"
+        "      app.style().objectName(), '|', QGuiApplication.highDpiScaleFactorRoundingPolicy().name, '|',\n"
+        "      app.windowIcon().isNull())\n"
     )
     env = _python_env()
     result = subprocess.run(
@@ -523,10 +524,13 @@ def test_create_application_sets_the_identity_the_style_and_fractional_scaling()
         check=False,
     )
     assert result.returncode == 0, result.stderr
-    name, org, version, style, policy = [p.strip() for p in result.stdout.strip().split("|")]
+    name, org, version, style, policy, icon_missing = [
+        p.strip() for p in result.stdout.strip().split("|")
+    ]
     assert (name, org, version) == (APP_NAME, "BinaryBot1Min", __version__)
     assert style.lower() == "fusion"  # the same base look on every Windows version
     assert policy == "PassThrough"  # sharp text at 125 % / 150 % scaling
+    assert icon_missing == "False"  # the window and task bar show the application icon
 
 
 _LOCK_HOLDER = """
