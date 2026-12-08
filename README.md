@@ -37,11 +37,14 @@ What is verified, and what is not, is stated plainly in [docs/PROJECT_STATUS.md]
 
 ## Install and first start (Windows 10/11, 64-bit)
 
+> No release has been published yet. Until one is, build the application yourself (see
+> [docs/BUILD_AND_RELEASE.md](docs/BUILD_AND_RELEASE.md)) or run it from source (see *Development*).
+
 1. Install the **MetaTrader 5** terminal from your broker (or MetaQuotes) and log in to a demo or live
    account once. The application does not bundle MT5 and never asks for your password: it uses the
    terminal's own saved login.
 2. Download `BinaryBot1Min-<version>-win64.zip` and its `.sha256` file from the
-   [Releases](../../releases) page and check the checksum (`certutil -hashfile <zip> SHA256`).
+   [Releases](https://github.com/heytheresaima-tech/binary-bot-1min/releases) page and check the checksum (`certutil -hashfile <zip> SHA256`).
 3. Unzip anywhere (for example `C:\Apps\BinaryBot1Min`) and run `BinaryBot1Min.exe`. The executable is not
    code-signed yet, so Windows SmartScreen may warn.
 4. The application finds and reuses a running terminal, or starts one if none is running. If the terminal is

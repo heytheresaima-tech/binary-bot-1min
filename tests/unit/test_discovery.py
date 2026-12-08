@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import shutil
 import subprocess
 import sys
 import time
@@ -132,17 +131,16 @@ def test_real_probes_are_safe_on_any_platform() -> None:
     assert isinstance(WinRegistryReader().install_locations(), list)
 
 
-@pytest.mark.skipif(sys.platform == "win32", reason="copies a POSIX executable")
+@pytest.mark.skipif(sys.platform == "win32", reason="relies on POSIX process names")
 def test_the_real_process_lister_finds_a_running_process_named_like_the_terminal(
     tmp_path: Path,
 ) -> None:
-    sleeper = shutil.which("sleep")
-    if sleeper is None:
-        pytest.skip("no sleep executable to copy")
+    """A real process whose executable is called terminal64.exe (a symlink to this interpreter)."""
     fake = tmp_path / "terminal64.exe"
-    shutil.copy(sleeper, fake)
-    fake.chmod(0o755)
-    process = subprocess.Popen([str(fake), "30"])
+    fake.symlink_to(sys.executable)
+    process = subprocess.Popen(
+        [str(fake), "-c", "import time; time.sleep(30)"]
+    )
     try:
         deadline = time.monotonic() + 10
         found: list[tuple[int, str]] = []
@@ -152,7 +150,7 @@ def test_the_real_process_lister_finds_a_running_process_named_like_the_terminal
             ]
             time.sleep(0.05)
         assert found, "the running process was not listed"
-        assert Path(found[0][1]).name == "terminal64.exe"
+        assert found[0][1]  # its executable path is reported (the interpreter behind the symlink)
     finally:
         process.kill()
         process.wait(timeout=10)

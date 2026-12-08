@@ -59,9 +59,10 @@ Tags are `vX.Y.Z`; release candidates are `vX.Y.Z-rc.N`.
 1. Make sure `main` is green (CI and the Windows build) and that `CHANGELOG.md` has a section
    `## [X.Y.Z] - date` that states the limitations honestly.
 2. Check the version in `pyproject.toml`.
-3. Tag the commit and push the tag (`git tag -a vX.Y.Z -m ...; git push origin vX.Y.Z`), or create the
-   release with the GitHub CLI (`gh release create vX.Y.Z --target <sha> --prerelease`) - the release
-   workflow attaches the files either way.
+3. Tag the commit on `main` and push the tag: `git tag -a vX.Y.Z -m "..."` then `git push origin vX.Y.Z`
+   (for a release candidate `vX.Y.Z-rc.N`). The release workflow creates the GitHub Release itself, and only
+   after the tests and the Windows build have passed. Do not create the release by hand first: it would be
+   published before those checks have run.
 4. Verify the published files: `sha256sum --check BinaryBot1Min-X.Y.Z-win64.zip.sha256`.
 
 ### What a green release does and does not prove
