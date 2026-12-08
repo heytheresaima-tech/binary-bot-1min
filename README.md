@@ -115,7 +115,7 @@ Documentation: [Architecture](docs/ARCHITECTURE.md) · [Strategies](docs/STRATEG
 [Backtesting](docs/BACKTESTING.md) · [Real-data backtest guide](docs/REAL_DATA_BACKTEST.md) · [Testing](docs/TESTING.md) ·
 [Build and release](docs/BUILD_AND_RELEASE.md) · [Troubleshooting](docs/TROUBLESHOOTING.md) ·
 [Windows validation checklist](docs/WINDOWS_VALIDATION.md) · [Audit](docs/AUDIT_2026-12-08.md) · [Decisions](docs/adr/README.md) · [Roadmap](docs/ROADMAP.md) · [Project status](docs/PROJECT_STATUS.md) ·
-[Changelog](CHANGELOG.md) · [License](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md)
+[Changelog](CHANGELOG.md) · [Security policy](SECURITY.md) · [License](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md)
 
 ## License
 

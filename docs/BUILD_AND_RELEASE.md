@@ -79,12 +79,17 @@ kept as artifacts of the run.
 | Workflow | Trigger | What it does |
 |---|---|---|
 | `ci.yml` | every push and pull request | lint, format, strict types, secret scan (Ubuntu); the full test suite with coverage gate (Ubuntu and Windows, Python 3.12); dependency audit |
-| `windows-build.yml` | pushes that touch the source, packaging, locks, license files or the workflow; also called by `release.yml` | builds the one-folder app on `windows-latest`, **starts the built executable with `--self-check` and `--diagnose`**, zips it with `scripts/package_release.py`, re-checks the SHA-256 file with `sha256sum --check`, uploads `windows-build` (zip, checksum, `self-check.json`, `diagnose-report.json` and `.txt`) |
+| `dependency-audit.yml` | every Monday 04:23 UTC and "Run workflow" | `pip-audit` of both lock files (read-only; a failed run is the notification) |
+| `windows-build.yml` | pushes that touch the source, packaging, locks, license files or the workflow; also called by `release.yml` | builds the one-folder app on `windows-latest`, **starts the built executable with `--self-check` and `--diagnose`**, zips it with `scripts/package_release.py`, re-checks the SHA-256 file with `sha256sum --check`, uploads `windows-build` (zip, checksum, `self-check.json`, `diagnose-report.json` and `.txt`); the text of the executable's diagnostics report (no terminal on the runner) is also published as an annotation, the one kind of run output that can be read without the log archive |
 | `release.yml` | a pushed tag `vX.Y.Z` or `vX.Y.Z-rc.N` (publishes), or "Run workflow" (rehearsal, publishes nothing) | checks the tag against `pyproject.toml` and `CHANGELOG.md`, runs `ci.yml` and `windows-build.yml` on that commit, extracts the release notes from the changelog and, only for a pushed tag and only if everything passed, publishes the GitHub Release with the zip, checksum and self-check report (a tag with a suffix is a **pre-release**) |
 
-All actions are pinned to commit SHAs and each job requests the minimum permissions (`contents: read`;
-only the `publish` job, which exists only for a pushed tag, has `contents: write`). Dependencies come from the hash-locked requirement files
-([ADR 0008](adr/0008-dependency-pinning.md)).
+All actions are pinned to commit SHAs (Dependabot, `.github/dependabot.yml`, proposes updates for them) and each
+job requests the minimum permissions (`contents: read`; only the `publish` job, which exists only for a pushed
+tag, has `contents: write`). Dependencies come from the hash-locked requirement files
+([ADR 0008](adr/0008-dependency-pinning.md)); `pip` itself is pinned too (`pip==26.3` in every workflow, one
+version, enforced by a test), and Python dependencies are deliberately not managed by Dependabot because a bot
+cannot re-lock two platforms consistently: the weekly audit tells you when to re-lock with
+`scripts/lock_dependencies.py`. The reporting policy is [SECURITY.md](../SECURITY.md).
 
 ## Versioning
 

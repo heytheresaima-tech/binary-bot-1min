@@ -101,6 +101,20 @@ def check_terminal_connected(
     )
 
 
+def check_configured_terminal_path(notice: str) -> CheckResult:
+    """The terminal path set in Settings was not usable and another terminal is in use.
+
+    Only called when the connection has such a notice: with no path set, or a usable one, there is nothing
+    to judge (and a row saying so would turn every clean report into a "skipped" one).
+    """
+    return _result(
+        "Terminal path set in Settings",
+        CheckStatus.WARN,
+        f"the path you set is not used: {notice}",
+        notice=notice,
+    )
+
+
 # --------------------------------------------------------------------------- symbol mapping
 
 

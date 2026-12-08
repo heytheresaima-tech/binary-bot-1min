@@ -134,6 +134,9 @@ class DiagnosticsPage(QWidget):
         # ---- connection
         self.connection_pill = Pill("MT5 disconnected", "neutral")
         self.connection_detail = label("", "muted", wrap=True, selectable=True)
+        # shown only while there is something to say, e.g. the configured terminal path is not used
+        self.connection_notice = label("", "banner", wrap=True, selectable=True)
+        self.connection_notice.setVisible(False)
         self.terminal_label = ElidedLabel(fmt.DASH)
         self.attempt_label = label(fmt.DASH)
         self.retry_button = QPushButton("Retry connection now")
@@ -143,6 +146,7 @@ class DiagnosticsPage(QWidget):
             hbox(label("MetaTrader 5 connection", "h2"), 1, self.connection_pill, self.retry_button)
         )
         card.body.addWidget(self.connection_detail)
+        card.body.addWidget(self.connection_notice)
         grid = QGridLayout()
         grid.setHorizontalSpacing(12)
         grid.addWidget(label("Terminal", "small"), 0, 0)
@@ -247,16 +251,23 @@ class DiagnosticsPage(QWidget):
     # ------------------------------------------------------------------ live updates
     def apply_connection(self, snap: ConnectionSnapshot) -> None:
         self.set_connection(
-            snap.state, snap.detail or snap.reason, snap.terminal_path, snap.attempt
+            snap.state, snap.detail or snap.reason, snap.terminal_path, snap.attempt, snap.notice
         )
 
     def set_connection(
-        self, state: ConnectionState, detail: str, path: str | None, attempt: int = 0
+        self,
+        state: ConnectionState,
+        detail: str,
+        path: str | None,
+        attempt: int = 0,
+        notice: str = "",
     ) -> None:
         self.connection_pill.set_state(
             state.value.replace("_", " "), fmt.tone_for_connection(state)
         )
         self.connection_detail.setText(detail or fmt.DASH)
+        self.connection_notice.setText(notice)
+        self.connection_notice.setVisible(bool(notice))
         self.terminal_label.set_full_text(path or fmt.DASH)
         self.attempt_label.setText(str(attempt) if attempt else fmt.DASH)
         self.retry_button.setEnabled(state is not ConnectionState.CONNECTED)

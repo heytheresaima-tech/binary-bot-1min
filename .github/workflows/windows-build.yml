@@ -58,7 +58,7 @@ jobs:
       - name: Install pinned dependencies (hash-verified)
         shell: bash
         run: |
-          python -m pip install --upgrade pip
+          python -m pip install pip==26.3
           python -m pip install --require-hashes -r requirements/lock-windows-py312.txt
           python -m pip install --no-deps -e .
       - name: Application version
@@ -136,6 +136,10 @@ jobs:
           $text = [System.IO.Path]::ChangeExtension($report, ".txt")
           if (-not (Test-Path $report) -or -not (Test-Path $text)) { throw "the diagnostics run wrote no report files" }
           Get-Content $text | Write-Host
+          # Annotations are the only output of a run that can be read without downloading the log archive:
+          # show the report as one, so what the built executable really prints can be looked at later.
+          $note = ((Get-Content $text -Raw) -replace '%', '%25') -replace "`r", '%0D' -replace "`n", '%0A'
+          Write-Host "::notice title=Diagnostics report of the built executable (no terminal on this runner)::$note"
           $result = Get-Content $report -Raw | ConvertFrom-Json
           if ($result.connection.state -ne "ERROR") { throw "expected the connection state ERROR, got $($result.connection.state)" }
           if ($result.connection.detail -notmatch "No MetaTrader 5 terminal found") { throw "the report does not say that no terminal was found: $($result.connection.detail)" }

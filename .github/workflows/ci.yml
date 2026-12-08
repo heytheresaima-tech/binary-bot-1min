@@ -35,7 +35,7 @@ jobs:
           cache-dependency-path: requirements/lock-linux-py312.txt
       - name: Install pinned dependencies (hash-verified)
         run: |
-          python -m pip install --upgrade pip
+          python -m pip install pip==26.3
           python -m pip install --require-hashes -r requirements/lock-linux-py312.txt
           python -m pip install --no-deps -e .
       - name: Ruff lint
@@ -76,7 +76,7 @@ jobs:
       - name: Install pinned dependencies (hash-verified)
         shell: bash
         run: |
-          python -m pip install --upgrade pip
+          python -m pip install pip==26.3
           python -m pip install --require-hashes -r "${{ matrix.lock }}"
           python -m pip install --no-deps -e .
       - name: Tests with coverage (unit, strategy, backtesting, integration, headless-Qt GUI)
@@ -107,5 +107,5 @@ jobs:
           python-version: "3.12"
       - name: Audit the Windows lock (the shipped dependency set)
         run: |
-          python -m pip install pip-audit==2.10.1
+          python -m pip install pip==26.3 pip-audit==2.10.1
           python -m pip_audit --requirement requirements/lock-windows-py312.txt --require-hashes --no-deps --disable-pip

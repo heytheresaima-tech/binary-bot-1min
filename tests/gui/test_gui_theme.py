@@ -237,6 +237,35 @@ def test_glyph_icons_are_real_images_cached_per_theme_and_recreated_when_lost() 
         assert Path(url).exists(), url
 
 
+def test_the_glyph_files_live_in_a_folder_of_this_process_that_is_removed_at_exit(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Audit finding F13: nothing is left behind in the user's temp folder."""
+    import atexit
+    import tempfile
+
+    registered: list[object] = []
+    monkeypatch.setattr(atexit, "register", lambda fn, *a, **k: registered.append(fn))
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+    monkeypatch.setattr(theme, "_ICON_ROOT", None)
+    monkeypatch.setattr(theme, "_ICON_CACHE", {})
+    paths = icon_paths(DARK)
+    (root,) = tmp_path.iterdir()
+    assert root.name.startswith("binary-bot-1min-icons-") and root.is_dir()
+    assert {Path(v).parent.parent for v in paths.values()} == {root}  # <root>/<theme>/<glyph>.png
+    assert all(Path(v).exists() for v in paths.values())
+    icon_paths(HIGH_CONTRAST)
+    assert len(list(tmp_path.iterdir())) == 1  # one folder for the whole process, not one per theme
+    assert registered == [theme.remove_icons]  # the clean-up was scheduled, once
+    theme.remove_icons()
+    assert list(tmp_path.iterdir()) == [] and theme._ICON_CACHE == {}  # nothing is left behind
+    theme.remove_icons()  # calling it again is harmless
+    again = icon_paths(DARK)  # and a later style change simply draws the glyphs anew
+    assert all(Path(v).exists() for v in again.values()) and len(list(tmp_path.iterdir())) == 1
+    theme.remove_icons()
+    assert registered == [theme.remove_icons] * 2
+
+
 def test_a_glyph_that_cannot_be_saved_is_left_out_of_the_style_sheet(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

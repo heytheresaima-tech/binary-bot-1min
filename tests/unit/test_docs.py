@@ -16,6 +16,7 @@ REQUIRED = (
     "CHANGELOG.md",
     "LICENSE",
     "NOTICE",
+    "SECURITY.md",
     "THIRD_PARTY_NOTICES.md",
     "docs/ARCHITECTURE.md",
     "docs/STRATEGIES.md",

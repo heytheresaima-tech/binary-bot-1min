@@ -211,6 +211,43 @@ def test_connection_engine_and_clock_events_update_the_header_and_diagnostics(
     assert window.diagnostics.tiles["offset"].value.text() == "UTC+03:00"
 
 
+def test_a_terminal_path_notice_is_shown_at_start_up_and_follows_live_connection_events(
+    qtbot: QtBot, make_window: WindowFactory
+) -> None:
+    notice = "Configured MT5 path does not exist: D:\\gone. Using C:\\MT5 instead. Fix or clear it."
+    engine = StubEngine(
+        conn=make_connection(
+            ConnectionState.CONNECTED, path=r"C:\MT5\terminal64.exe", notice=notice
+        )
+    )
+    window, env, _ = make_window(engine=engine)
+    assert window.diagnostics.connection_notice.text() == notice  # from the first snapshot
+    env.engine.conn = make_connection(ConnectionState.RECONNECTING, path=r"C:\MT5\terminal64.exe")  # type: ignore[attr-defined]
+    env.bus.publish(
+        ConnectionStateChanged(
+            old=ConnectionState.CONNECTED,
+            new=ConnectionState.RECONNECTING,
+            reason="lost",
+            detail="",
+        )
+    )
+    pump(qtbot, lambda: window.diagnostics.connection_pill.text() == "RECONNECTING")
+    assert window.diagnostics.connection_notice.text() == ""  # the new snapshot has nothing to say
+    env.engine.conn = make_connection(  # type: ignore[attr-defined]
+        ConnectionState.CONNECTED, path=r"C:\MT5\terminal64.exe", notice=notice
+    )
+    env.bus.publish(
+        ConnectionStateChanged(
+            old=ConnectionState.RECONNECTING,
+            new=ConnectionState.CONNECTED,
+            reason="connected",
+            detail="",
+        )
+    )
+    pump(qtbot, lambda: window.diagnostics.connection_pill.text() == "CONNECTED")
+    assert window.diagnostics.connection_notice.text() == notice
+
+
 def test_an_instrument_update_reaches_its_card_and_the_diagnostics_table(
     qtbot: QtBot, make_window: WindowFactory
 ) -> None:

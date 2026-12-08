@@ -22,9 +22,11 @@ analyses nothing.
 
 `infrastructure/mt5/discovery.py` looks, in this order, and never launches anything while looking:
 
-1. the manual path from Settings (validated). If it does not exist, the error is logged and another terminal
-   that was found is used instead, **without a message in the window** (audit finding F18, open): check
-   `connection.terminal_path` in a diagnostics report if you pinned a particular terminal;
+1. the manual path from Settings (validated). If it does not exist, another terminal that was found is used
+   instead, so that an invalid override never leaves you without data, **and you are told**: the Diagnostics
+   page shows an amber notice under the connection state, the diagnostics report holds it in
+   `connection.notice` and as a WARN check *Terminal path set in Settings* (audit finding F18). The notice is
+   re-decided at every connection attempt and disappears once the path works or is cleared;
 2. a terminal that is already running (reused, which is what prevents a second copy). A `terminal64.exe`
    process whose path Windows will not reveal (typically a terminal started as administrator) is counted too:
    nothing is launched while one exists, and the connection shows the error `terminal_path_unreadable`

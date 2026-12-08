@@ -60,6 +60,9 @@ class ConnectionSnapshot:
     attempt: int
     launched_by_us: bool
     reused_running_terminal: bool
+    #: Something the user should know although the connection works, e.g. the terminal path set in
+    #: Settings does not exist and another terminal is used instead (empty when there is nothing to say).
+    notice: str = ""
 
 
 StateListener = Callable[[ConnectionState, ConnectionState, str, str], None]
@@ -104,6 +107,7 @@ class Mt5ConnectionManager:
         self._data_failure: str | None = None
         self._broker_wait_started: float | None = None
         self._initialized = False
+        self._notice = ""
 
     # ------------------------------------------------------------------ queries
     @property
@@ -120,7 +124,7 @@ class Mt5ConnectionManager:
         with self._lock:
             return ConnectionSnapshot(
                 self._state, self._reason, self._detail, self._path, self._terminal,
-                self._attempt, self._launched_by_us, self._reused,
+                self._attempt, self._launched_by_us, self._reused, self._notice,
             )  # fmt: skip
 
     def backoff_delay(self, attempt: int) -> float:
@@ -192,6 +196,7 @@ class Mt5ConnectionManager:
         with self._lock:
             state, attempt = self._state, self._attempt
             self._initialized = False
+            self._notice = ""  # each attempt decides afresh whether there is something to say
         if state is ConnectionState.DISCONNECTED:
             self._set(ConnectionState.DISCOVERING, "discovering terminal")
         elif state is not ConnectionState.ERROR:  # ERROR stays ERROR until something changes
@@ -220,6 +225,13 @@ class Mt5ConnectionManager:
             )
         if result.manual_error:
             _log.warning("%s - using %s instead", result.manual_error, chosen.path)
+            # The fallback is deliberate (an invalid override must not leave the user without data), but
+            # the user chose a path and is using a different terminal: say so where they will see it.
+            with self._lock:
+                self._notice = (
+                    f"{result.manual_error}. Using {chosen.path} instead. "
+                    "Fix or clear the terminal path in Settings."
+                )
         running = chosen.running_pid is not None
         if not running and not self._cfg.auto_launch:
             return self._to_error(

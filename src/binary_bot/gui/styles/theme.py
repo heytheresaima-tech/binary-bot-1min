@@ -6,6 +6,8 @@ Widgets pick their look from two dynamic properties: ``role`` (what it is: card,
 
 from __future__ import annotations
 
+import atexit
+import shutil
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
@@ -82,6 +84,7 @@ FONT_FAMILIES: tuple[str, ...] = ("Segoe UI", "Inter", "Roboto", "Helvetica Neue
 
 
 _ICON_CACHE: dict[str, dict[str, str]] = {}
+_ICON_ROOT: Path | None = None
 
 
 def _draw_icon(kind: str, color: str, size: int = 16) -> QImage:
@@ -111,16 +114,35 @@ def _draw_icon(kind: str, color: str, size: int = 16) -> QImage:
     return image
 
 
+def _icon_root() -> Path:
+    """A temporary folder of this process alone, removed again when the process exits (audit finding F13)."""
+    global _ICON_ROOT
+    if _ICON_ROOT is None:
+        _ICON_ROOT = Path(tempfile.mkdtemp(prefix="binary-bot-1min-icons-"))
+        atexit.register(remove_icons)
+    return _ICON_ROOT
+
+
+def remove_icons() -> None:
+    """Delete the generated glyph files (runs at exit; harmless to call again, they are drawn anew on demand)."""
+    global _ICON_ROOT
+    root, _ICON_ROOT = _ICON_ROOT, None
+    _ICON_CACHE.clear()
+    if root is not None:
+        shutil.rmtree(root, ignore_errors=True)
+
+
 def icon_paths(p: Palette) -> dict[str, str]:
     """PNG glyphs (check mark, spin and drop-down arrows) drawn once per theme into a temp folder.
 
     Qt style sheets can only show glyphs through image files; drawing them here keeps the program
-    free of bundled assets and of any optional image-format plugin.
+    free of bundled assets and of any optional image-format plugin. The folder belongs to this process
+    and is deleted when it exits, so nothing is left behind in the user's temp folder.
     """
     cached = _ICON_CACHE.get(p.name)
     if cached is not None and all(Path(v).exists() for v in cached.values()):
         return cached
-    folder = Path(tempfile.gettempdir()) / "binary-bot-1min-icons" / p.name
+    folder = _icon_root() / p.name
     folder.mkdir(parents=True, exist_ok=True)
     paths: dict[str, str] = {}
     for kind, color in (("check", "#ffffff"), ("up", p.text), ("down", p.text)):

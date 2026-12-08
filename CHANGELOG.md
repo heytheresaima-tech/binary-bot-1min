@@ -62,6 +62,12 @@ It never places orders and never talks to a broker or trading platform.
   whole name, and labels cannot leave the output folder; with `--max-bars` the report describes the bars
   actually evaluated, not the whole file.
 
+- When the terminal path set in Settings does not exist and another terminal is used instead (a deliberate
+  fallback), the Diagnostics page now says so in an amber notice, the diagnostics report records it
+  (`connection.notice` and a WARN check) and it goes away once the path works or is cleared.
+- The generated style icons no longer stay behind in the Windows temp folder: they live in a folder of the
+  running process that is removed when it exits.
+
 ### Changed (validation tooling)
 - The Windows build verifies the real build before zipping it: required parts (Qt platform plugins, the
   MetaTrader5 extension, NumPy, SciPy, licenses), a native self-check that demands the real `windows` Qt
@@ -111,6 +117,14 @@ It never places orders and never talks to a broker or trading platform.
   getting M1 exports, checking them, deciding the assumptions beforehand, running, reading the reports,
   what each verdict does and does not allow, a record sheet). `--symbol` of `--csv` now defaults to EURUSD when
   omitted (unchanged behaviour); it is refused together with `--pair`.
+
+### Changed (supply-chain hygiene)
+- The Windows build publishes the text of the built executable's diagnostics report as an annotation, so what the
+  executable really prints can be read without the log archive.
+- `pip` is pinned (one version in every workflow, enforced by a test); a weekly `pip-audit` of both lock files runs
+  even when nobody pushes (`.github/workflows/dependency-audit.yml`, read-only); Dependabot proposes updates of the
+  commit-pinned GitHub Actions (Python dependencies stay with `scripts/lock_dependencies.py`); `SECURITY.md` states
+  the scope of the software and how to report a vulnerability.
 
 ### Known limitations
 - **Never run against a real MetaTrader 5 terminal.** All MT5 behaviour was developed against test doubles;
